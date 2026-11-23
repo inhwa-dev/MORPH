@@ -1,25 +1,26 @@
 # MORPH
 
-## 파일별 역할
+공공 지원사업 공고를 수집하고, 읽기 오류의 원인과 검증된 해결 방법을 기억해 다음 분석에 활용하는 적응형 AI 프로젝트입니다. 첫 데이터 범위는 서울 청년 지원사업입니다.
 
-모프는 팀이 관리하는 모의 웹페이지에서 조회 업무를 실행하고, 화면 변경으로 기존 실행이 실패하면 대체 방법을 찾아 결과를 검증하는 프로젝트입니다. 아래 경로는 [프로젝트 폴더](capstone-macro-defender-prep-morph-kickoff/)를 기준으로 표시했습니다.
+## 현재 개발 방향
 
-| 파일 | 담당 | 역할 |
-| --- | --- | --- |
-| [프로젝트 README.md](capstone-macro-defender-prep-morph-kickoff/README.md) | 공통 | 프로젝트 목표, 5인 역할 분담, 개발 시작 순서를 설명합니다. |
-| [docs/kickoff.md](capstone-macro-defender-prep-morph-kickoff/docs/kickoff.md) | 공통 | 첫 작업 5개의 초안과 완료 기준, 회의에서 확정할 내용을 정리합니다. |
-| [docs/handoff.md](capstone-macro-defender-prep-morph-kickoff/docs/handoff.md) | 공통 | 실행 요청, 조회 결과 등 모듈 간에 주고받는 데이터의 형식을 예시로 보여줍니다. |
-| [backend/main.py](capstone-macro-defender-prep-morph-kickoff/backend/main.py) | A 실행 엔진 | 백엔드 진입점으로 사용할 예정입니다. 화면에서 오는 실행 요청을 받아 실행 엔진과 연결합니다. |
-| [backend/runner/README.md](capstone-macro-defender-prep-morph-kickoff/backend/runner/README.md) | A 실행 엔진 | 모의 페이지 조작, 실패 기록, 대체 후보 실행을 맡는 실행 엔진의 범위를 설명합니다. |
-| [frontend/mock-site/README.md](capstone-macro-defender-prep-morph-kickoff/frontend/mock-site/README.md) | B 모의 환경·테스트 | 정상 조회 화면과 버튼 이름·위치·구조가 바뀐 모의 페이지의 제작 범위를 설명합니다. |
-| [tests/README.md](capstone-macro-defender-prep-morph-kickoff/tests/README.md) | B 모의 환경·테스트 | 정상 조회, 화면 변경 후 복구, 성공한 방법 재사용을 확인하는 통합 테스트 범위를 설명합니다. |
-| [ai/recovery/README.md](capstone-macro-defender-prep-morph-kickoff/ai/recovery/README.md) | C 적응·복구 | 실패한 단계와 화면 정보를 받아 대체 후보를 고르고 A에 전달하는 역할을 설명합니다. |
-| [ai/macro_training.ipynb](capstone-macro-defender-prep-morph-kickoff/ai/macro_training.ipynb) | C 적응·복구 | 후보 선택에 AI를 적용하게 되면 실험을 기록할 노트북 자리입니다. |
-| [backend/experience/README.md](capstone-macro-defender-prep-morph-kickoff/backend/experience/README.md) | D 검증·저장 | 조회 결과의 일치 여부를 판정하고, 성공한 복구 방법을 저장·조회하는 범위를 설명합니다. |
-| [backend/database.py](capstone-macro-defender-prep-morph-kickoff/backend/database.py) | D 검증·저장 | 데이터베이스를 사용하게 되면 복구 기록의 저장·조회 연결을 맡을 예정입니다. |
-| [frontend/index.html](capstone-macro-defender-prep-morph-kickoff/frontend/index.html) | E 사용 화면·시연 | 입력창, 시작·중지 버튼, 실행 결과가 표시될 화면의 구조를 작성할 파일입니다. |
-| [frontend/style.css](capstone-macro-defender-prep-morph-kickoff/frontend/style.css) | E 사용 화면·시연 | 화면 배치, 버튼 스타일, 실행 상태별 표시를 작성할 파일입니다. |
-| [frontend/app.js](capstone-macro-defender-prep-morph-kickoff/frontend/app.js) | E 사용 화면·시연 | 버튼 동작, 백엔드 요청, 진행 상태 및 결과 표시를 구현할 파일입니다. |
-| [requirements.txt](capstone-macro-defender-prep-morph-kickoff/requirements.txt) | 공통 | Python 패키지 목록 초안입니다. 실제 사용할 패키지는 기술 구성 확정 후 정리합니다. |
+1. 공고 본문과 첨부파일을 수집하고 원문과 버전을 저장합니다.
+2. AI가 자격·기준일·신청기간·지원 내용 등을 근거와 함께 읽어냅니다.
+3. 누락·숫자·단위·근거 오류를 점검하고, 해석이 모호한 사례는 사람이 원문을 확인합니다.
+4. 검증된 해결 방법을 오류 유형·문서 형식·사이트별 적용 범위와 함께 저장합니다.
+5. 다음 분석에서 맞는 기억을 찾아 활용하고, 처음 보는 공고로 개선 효과를 측정합니다.
 
-코드 파일의 설명은 개발을 시작할 때 맡을 역할을 기준으로 작성했습니다.
+읽기 오류 개선을 먼저 완성합니다. 새 사이트 적응과 기존 사이트 복구는 같은 개선 흐름으로 연결할 확장 항목입니다. 공고 변경에 따른 자격·계획 재계산은 추가 기능입니다.
+
+## 역할 회의에서 볼 문서
+
+- [5명 역할과 각자의 첫 작업](capstone-macro-defender-prep-morph-kickoff/docs/kickoff.md)
+- [프로젝트 설명과 파일별 역할](capstone-macro-defender-prep-morph-kickoff/README.md)
+- [모듈이 주고받을 데이터 예시](capstone-macro-defender-prep-morph-kickoff/docs/handoff.md)
+- [공통 이름과 연결 규칙 초안](capstone-macro-defender-prep-morph-kickoff/docs/interface_rules.md)
+
+회의에서는 담당자와 각자의 첫 결과 공유일을 정합니다. 각자 개발하면서 공통 입력·출력 형식을 맞춥니다. 소통은 디스코드, 작업과 변경 기록은 GitHub Issue와 PR에 남깁니다.
+
+## 현재 준비 상태
+
+저장소에는 개발 방향, 역할별 첫 작업, 연결 예시와 파일별 설명이 정리되어 있습니다. 실행 코드의 빈 파일은 담당자가 구현할 자리입니다. 기술 스택과 세부 인터페이스는 역할 회의 후 팀이 확정합니다.

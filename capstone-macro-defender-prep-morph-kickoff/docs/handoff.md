@@ -1,38 +1,91 @@
-# 모듈 연동 예시
+# 모듈 연결 예시
 
-모의 조회 업무를 기준으로 한 초안이다. 첫 회의에서 필드 이름과 호출 방식을 조정한다.
+모든 값은 개발용 가상 공고 예시입니다. 아래 예시는 데이터 모양을 맞추기 위한 초안이며, 역할 4가 담당자 의견을 모아 확정합니다. 실행 상태와 필드 뜻은 [공통 규칙](interface_rules.md)을 따릅니다.
 
-| 전달 | 데이터 |
+| 전달 | 내용 |
 | --- | --- |
-| E → A | 작업 ID, 강좌 코드, 시작 요청. 중지할 때는 실행 ID도 전달한다. |
-| A → B | 실행 ID, 실패 단계, 관찰된 화면 정보 |
-| B → C | 실패 원인, 실패 단계, 확인된 화면 정보. 화면 변경 사례는 C가 검토한다. |
-| C ↔ D | 작업 ID, 실패 단계, 화면 변경 정보를 기준으로 저장한 방법을 조회한다. |
-| C → A | 대체 요소 ID 또는 후보 없음 |
-| A → D | 실행 ID, 요청한 강좌 코드, 실제 조회 결과 |
-| A → E | 실행 ID, 상태, 검증된 결과, 복구 여부. D의 복구 이력과 연결할 때도 같은 실행 ID를 쓴다. |
+| 화면 → 백엔드 | 수집할 출처 또는 읽을 원문 버전, 실행 요청 |
+| 수집 → 문서 읽기 | 출처 ID, 공고 ID, 문서 버전, 본문과 첨부의 텍스트·위치 |
+| 기억 저장소 → AI 추출 | 적용 범위가 맞는 검증된 교정 지침과 버전 |
+| AI 추출 → 검증 | 읽어낸 조건, 기준일, 원문 근거, 사용한 지침 |
+| 검토 화면 → 검증과 저장 | 잘못된 항목, 올바른 값·근거, 검토 결과 |
+| 검증과 기억 → 백엔드 | 검증 상태, 교정 후보, 검증 결과, 저장·재사용 이력 |
+| 백엔드 → 화면 | 공고와 조건·근거, 검토 필요 항목, 교정 전후 비교 |
 
-## 시작 요청 예시
+## 실행 요청
 
 ```json
 {
-  "task_id": "course_lookup",
-  "course_code": "CS101"
+  "task_id": "notice_reading",
+  "notice_version_id": "demo-notice-001-v1"
 }
 ```
 
-## 조회 완료 예시
+## 원문과 정답을 공유하는 예시
 
 ```json
 {
-  "run_id": "demo-001",
-  "status": "completed",
-  "course": {
-    "code": "CS101",
-    "name": "컴퓨터 개론"
+  "source_id": "demo-board",
+  "notice_id": "demo-notice-001",
+  "notice_version_id": "demo-notice-001-v1",
+  "is_demo": true,
+  "documents": [
+    {
+      "document_id": "body-001",
+      "document_type": "html",
+      "text": "신청 대상은 공고일 기준 만 19세 이상 34세 이하입니다."
+    }
+  ]
+}
+```
+
+## AI가 읽은 결과
+
+```json
+{
+  "run_id": "demo-run-001",
+  "notice_version_id": "demo-notice-001-v1",
+  "conditions": [
+    {
+      "condition_id": "condition-age-001",
+      "type": "age",
+      "value": {"min": 19, "max": 34},
+      "base_date": "notice_date",
+      "evidence": {
+        "document_id": "body-001",
+        "page": null,
+        "quote": "신청 대상은 공고일 기준 만 19세 이상 34세 이하입니다."
+      },
+      "status": "candidate"
+    }
+  ],
+  "applied_memory_ids": []
+}
+```
+
+검토 결과 예를 들어 기준일이 빠진 것이 확인되면 `MISSING_BASE_DATE`로 기록합니다. `candidate`는 AI가 제시한 값이며, 검증 과정에서 `verified`, `needs_review`, `rejected`로 판정합니다.
+
+## 저장할 교정 기억
+
+```json
+{
+  "memory_id": "memory-age-base-date-001",
+  "version": 1,
+  "status": "verified",
+  "error_type": "MISSING_BASE_DATE",
+  "instruction": "연령 조건을 읽을 때 해당 문장의 기준일 표현을 함께 찾아 근거에 포함한다.",
+  "scope": {
+    "source_ids": ["demo-board"],
+    "document_types": ["html"],
+    "condition_types": ["age"],
+    "structure_type": "paragraph"
   },
-  "recovery": "none"
+  "evidence_notice_version_ids": ["demo-notice-001-v1"],
+  "validation": {
+    "checked_case_ids": ["development-case-001"],
+    "regression_passed": true
+  }
 }
 ```
 
-`recovery`는 정상 실행(`none`), 신규 복구(`new`), 저장한 방법 재사용(`reused`)을 구분한다. 실패나 사용자 확인이 필요한 경우에는 상태와 원인만 표시한다. 조회 결과가 기대와 일치한 복구 방법을 저장하고, 재사용할 때도 결과를 검증한다.
+이 지침은 원문 읽는 방법입니다. 다음 공고의 나이·금액·날짜는 그 공고에서 다시 읽습니다. 기관·문서·오류 유형이 맞는 기억을 먼저 찾고, 사용할 때마다 현재 원문으로 결과를 검증합니다. 이 예시의 검증 사례 1건은 연결 확인용이며, 새로운 공고의 개선 효과는 별도 평가합니다.

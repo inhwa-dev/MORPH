@@ -1,0 +1,11 @@
+{
+  "sample_file": "deadline_evaluation_sample.json",
+  "source_text": "모집기간 : '26. 5. 27.(수) 10:00~5. 29.(금) 16:00",
+  "field": "application_deadline",
+  "without_instruction": {
+    "correction_instruction": null
+  },
+  "with_instruction": {
+    "correction_instruction": "신청기간의 마지막 날짜와 그 날짜에 명시된 마감 시각을 사용한다. 마감 시각이 명시되지 않으면 23:59로 추정하지 말고 확인이 필요한 항목으로 표시한다."
+  }
+}

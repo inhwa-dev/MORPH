@@ -1,0 +1,9 @@
+{
+  "notice_title": "2026년 서울 청년수당 모집",
+  "source_url": "https://youth.seoul.go.kr/infoData/sprtInfo/view.do?key=2309130006&sprtInfoId=67991",
+  "evidence": "신청기간 2026-03-06 ~ 2026-03-13 16 : 00",
+  "expected_deadline": "2026-03-13 16:00",
+  "extracted_deadline": "2026-03-13 23:59",
+  "is_simulated": true,
+  "result": "마감 일시 불일치"
+}

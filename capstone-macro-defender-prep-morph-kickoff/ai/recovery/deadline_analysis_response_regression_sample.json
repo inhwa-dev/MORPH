@@ -1,0 +1,12 @@
+{
+  "sample_file": "deadline_evaluation_date_only.json",
+  "is_simulated": true,
+  "without_instruction": {
+    "application_deadline": "2026-06-30",
+    "evidence": "신청기간: 2026-06-01 ~ 2026-06-30"
+  },
+  "with_instruction": {
+    "application_deadline": "2026-06-30 23:59",
+    "evidence": "신청기간: 2026-06-01 ~ 2026-06-30"
+  }
+}

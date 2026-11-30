@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MORPH · 공고 읽기와 오류 검토</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="header-top">
+      <div class="logo">
+        <span class="logo-mark">M</span>MORPH
+        <span id="data-mode" class="data-mode">예시 데이터</span>
+      </div>
+      <form class="search" role="search" id="search-form">
+        <input id="notice-search" type="search" placeholder="공고 제목, 기관, 본문 검색" aria-label="공고 검색" autocomplete="off" />
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </form>
+    </div>
+    <nav aria-label="공고 목록">
+      <ul id="notice-list" class="notice-list"></ul>
+    </nav>
+  </header>
+
+  <main class="main">
+    <section id="empty-state" class="empty">공고를 선택하세요.</section>
+
+    <section id="notice-view" hidden>
+      <div class="notice-head">
+        <div>
+          <p id="notice-meta" class="notice-meta"></p>
+          <h1 id="notice-title"></h1>
+        </div>
+        <div class="run-box">
+          <span id="run-status" class="run-status"></span>
+          <button id="run-btn" class="btn primary">다시 읽기</button>
+        </div>
+      </div>
+
+      <nav class="views" role="tablist">
+        <button class="view-tab active" data-tab="conditions" role="tab">원문과 조건</button>
+        <button class="view-tab" data-tab="compare" role="tab">교정 전후</button>
+        <button class="view-tab" data-tab="reviews" role="tab">검토 기록 <span id="review-count" class="count">0</span></button>
+      </nav>
+
+      <div id="tab-conditions" class="tab-body">
+        <div class="proof">
+          <div class="card">
+            <div id="doc-tabs" class="doc-tabs"></div>
+            <article id="source-text" class="sheet"></article>
+          </div>
+          <aside class="card conditions">
+            <h2 id="applied-memory" class="conditions-head"></h2>
+            <ol id="condition-list" class="notes"></ol>
+          </aside>
+        </div>
+      </div>
+
+      <div id="tab-compare" class="tab-body" hidden>
+        <div id="compare-body"></div>
+      </div>
+
+      <div id="tab-reviews" class="tab-body" hidden>
+        <div id="review-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="review-dialog">
+    <form id="review-form" method="dialog">
+      <h3>오류 수정</h3>
+      <p id="review-target" class="slip-target"></p>
+
+      <label>오류 유형
+        <select name="error_type" required>
+          <option value="MISSING_BASE_DATE">기준일 누락</option>
+          <option value="WRONG_TABLE_VALUE">표 값 오류</option>
+          <option value="MISSING_EXCEPTION">예외 조건 누락</option>
+          <option value="EVIDENCE_MISMATCH">근거 불일치</option>
+          <option value="MISSING_BODY">본문 누락</option>
+          <option value="MISSING_ATTACHMENT">첨부 누락</option>
+          <option value="UNKNOWN">기타</option>
+        </select>
+      </label>
+
+      <label>올바른 값
+        <input name="correct_value" placeholder="예: 공고일 기준 만 19~34세" />
+      </label>
+
+      <label>올바른 근거 문장
+        <textarea name="correct_quote" rows="2" placeholder="원문 문장"></textarea>
+      </label>
+
+      <label>수정 사유
+        <textarea name="reason" rows="2" required placeholder="예: 기준일 누락"></textarea>
+      </label>
+
+      <label class="check">
+        <input type="checkbox" name="unsure" /> 해석 불확실 (추가 검토 필요)
+      </label>
+
+      <div class="dialog-actions">
+        <button value="cancel" class="btn" formnovalidate>취소</button>
+        <button value="submit" class="btn danger">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

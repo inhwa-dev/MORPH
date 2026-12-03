@@ -55,7 +55,7 @@ CREATE TABLE ai_call_logs (
                   -- 금액이 아니라 토큰 수를 저장. 단가는 바뀌므로 비용은 필요할 때 계산한다.
 
   latency_ms      INTEGER CHECK (latency_ms >= 0),
-                  -- 응답까지 걸린 시간(밀리초). B 안의 "공고정리 추론 시간"은 이 값으로 대신한다.
+                  -- 응답까지 걸린 시간(밀리초). 수집·인프라 백엔드 안의 "공고정리 추론 시간"은 이 값으로 대신한다.
 
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
 

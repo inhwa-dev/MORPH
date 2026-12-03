@@ -13,7 +13,7 @@
 --   - handoff.md "AI가 읽은 결과"의 applied_memory_ids (어떤 지침을 적용해 읽었는지)
 --   - 프론트 화면 초안의 검토(submitReview) → 지침의 출발점이 되는 검토(condition_reviews, V4)
 --
--- 구조 담당: A (DB 구조는 A만 바꾼다 [확정]) / 내용을 넣는 사람: 교정 담당 AI
+-- 구조 담당: 서비스 백엔드 (DB 구조는 서비스 백엔드만 바꾼다 [확정]) / 내용을 넣는 사람: 교정 담당 AI
 --
 -- 테이블 관계
 --   correction_memories 1─N correction_memory_evidence N─1 notice_versions

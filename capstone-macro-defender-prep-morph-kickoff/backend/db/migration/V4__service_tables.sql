@@ -6,11 +6,11 @@
 -- 12/03 변경: 공고정리(notice_summaries) 한 테이블을 "읽기 실행 / 조건 / 검토" 세 테이블로 나눴다.
 --   근거 ① 팀 문서 handoff.md와 프론트 화면 초안(feature/frontend-notice-review)이
 --          run_id + 조건 목록(condition_id) + 검토(review) 구조를 쓴다.
---        ② 검토 결과 저장 API는 A 담당(팀 문서 interface_rules.md). 검토가 "어느 조건이 틀렸나"를
+--        ② 검토 결과 저장 API는 서비스 백엔드 담당(팀 문서 interface_rules.md). 검토가 "어느 조건이 틀렸나"를
 --          외래키로 가리키려면 조건이 JSON 배열이 아니라 한 줄씩 있어야 한다.
 --        ③ 실행 요청 순간 "대기" 상태의 줄이 먼저 생겨야 한다(화면의 startReading → POST /runs).
 --
--- 쓰는 사람: 읽기 실행·조건은 추출 AI, 검토는 A(검토 저장 API), 실행 요청은 A(API)
+-- 쓰는 사람: 읽기 실행·조건은 추출 AI, 검토는 서비스 백엔드(검토 저장 API), 실행 요청은 서비스 백엔드(API)
 -- =====================================================================
 
 
@@ -61,7 +61,7 @@ CREATE TABLE extraction_runs (
     CHECK (status <> 'failed' OR error_message IS NOT NULL)
     -- 실패하면 이유를 반드시 남긴다.
 );
--- 모델·프롬프트 버전·소요 시간(B 안의 "추론 시간")은 ai_call_logs에서
+-- 모델·프롬프트 버전·소요 시간(수집·인프라 백엔드 안의 "추론 시간")은 ai_call_logs에서
 -- related_type = 'extraction_run', related_id = 이 실행의 id로 찾는다(실행 하나에 AI 호출이 여러 번일 수 있음).
 
 CREATE INDEX idx_extraction_runs_version_recent
@@ -118,7 +118,7 @@ CREATE TABLE extraction_conditions (
   status                 TEXT NOT NULL DEFAULT 'candidate'
                          CHECK (status IN ('candidate', 'verified', 'needs_review', 'rejected')),
                          -- 팀 문서의 조건 상태값 중 조건에 맞는 것만 쓴다(retired는 지침에만 의미가 있음).
-                         -- 검토가 저장되면 A가 검토 결과에 맞춰 이 값을 바꾼다(검토 이력은 condition_reviews).
+                         -- 검토가 저장되면 서비스 백엔드가 검토 결과에 맞춰 이 값을 바꾼다(검토 이력은 condition_reviews).
 
   review_reason          TEXT,
                          -- 확인이 필요한 이유. 예: "원문에 기준일 표현 없음"

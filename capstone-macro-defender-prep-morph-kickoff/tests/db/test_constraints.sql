@@ -160,7 +160,7 @@ SELECT pg_temp.expect_error('공고 연결만 있고 제목·URL 없는 실패',
 SELECT pg_temp.expect_error('첨부와 연결된 본문 수집 실패',
   $q$INSERT INTO crawl_failures (source_id, stage, notice_attachment_id, target_title, reason) VALUES (1, 'fetch_body', 1, 'a.hwp', 'x')$q$);
 
--- B 피드백 반영분 (12/03)
+-- 수집·인프라 백엔드 피드백 반영분 (12/03)
 SELECT pg_temp.expect_error('완료된 실행인데 찾은 공고 수 없음',
   $q$INSERT INTO crawl_runs (source_id, status, finished_at) VALUES (1, 'completed', now())$q$);
 SELECT pg_temp.expect_error('찾은 공고 수가 신규+변경보다 적음',

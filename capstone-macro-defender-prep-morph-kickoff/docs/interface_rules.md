@@ -10,11 +10,27 @@
 | `notice_id` | 하나의 공고 |
 | `notice_version_id` | 수집 시점의 본문·첨부 버전 묶음 |
 | `document_id` | 해당 버전 안의 본문 또는 첨부 문서 |
-| `run_id` | 수집·추출·검증을 수행한 실행 |
+| `crawl_run_id` | 출처 하나를 한 번 수집한 실행 |
+| `extraction_run_id` | 공고 버전 하나를 AI가 한 번 읽은 실행 |
 | `condition_id` | 추출한 자격·기간·지원 내용 조건 |
+| `review_id` | 사람이 조건 하나를 맞음·틀림으로 판정한 검토 |
 | `memory_id`, `version` | 교정 기억과 그 지침의 버전 |
 
+수집 실행과 읽기 실행은 성격이 달라 `run_id` 하나로 부르지 않고 나눕니다. 검증 단계가 별도 실행 기록이 필요해지면 같은 방식으로 이름을 추가합니다. DB에서 ID는 숫자로 저장하며, 이 문서와 예시 JSON의 문자열 ID는 모양을 보여주기 위한 값입니다. 화면과 각 모듈은 받은 ID를 그대로 전달합니다.
+
 원문이 바뀌면 새 `notice_version_id`를 만들고 기존 버전의 결과와 근거를 보관합니다. 제목만으로 같은 공고라고 판단하지 않도록 출처와 원문 링크를 함께 사용합니다. 시간에는 시간대를 포함합니다.
+
+## 역할 이름 대응
+
+아래 역할 번호는 11/24 역할 분담 이전에 쓴 이름입니다. 확정된 역할과는 다음처럼 대응합니다. (확인 필요)
+
+| 이 문서의 역할 | 11/24 확정 역할 |
+| --- | --- |
+| 1 화면 | 프론트 |
+| 2 수집 | 백엔드 B (수집·인프라) |
+| 3 읽기 | 추출 AI |
+| 4 연결 | 백엔드 A (서비스) |
+| 5 검증·교정·기억 | 적응·개선 AI |
 
 ## 역할별 연결 함수 예시
 
@@ -23,21 +39,34 @@
 | 1 화면 | `startReading`, `renderNotice`, `submitReview` | 요청·검토 입력을 보내고 조건·근거·결과를 표시 |
 | 2 수집 | `collect_notice(source)` | 출처 → 공고 본문·첨부·메타데이터 |
 | 3 읽기 | `extract_conditions(document, instructions)` | 문서와 검증된 교정 지침 → 조건·근거 |
-| 4 연결 | `start_run(request)`, `get_run(run_id)` | 실행 요청 → 실행 ID, 상태, 결과 |
+| 4 연결 | `start_run(request)`, `get_run(extraction_run_id)` | 실행 요청 → 실행 ID, 상태, 결과 |
 | 5 검증 | `check_extraction(document, result)` | 원문과 추출 결과 → 오류 의심·검토 항목 |
 | 5 교정 | `propose_correction(reviewed_error)` | 정답과 근거가 확인된 오류 → 교정 지침 후보 |
 | 5 적용 확인 | `validate_correction(candidate, development_cases)` | 후보·개발용 사례 → 평가와 적용 가능 여부 |
 | 5 기억 | `find_applicable_memory(context)`, `save_memory(memory)` | 적용 상황 → 검증된 지침, 검증 결과가 붙은 지침 → 저장 결과 |
 
-화면 검토 UI는 역할 1, 검토 결과 저장 API는 역할 4, 검토 내용의 검증·교정 흐름은 역할 5가 연결합니다. 저장 계층은 역할 4와 5가 형식을 합의합니다.
+화면 검토 UI는 역할 1, 검토 결과 저장 API는 역할 4, 검토 내용의 검증·교정 흐름은 역할 5가 연결합니다. 저장할 데이터의 형식은 역할 4와 그 데이터를 넣거나 읽는 담당이 합의하고, 테이블 구조 변경은 역할 4가 마이그레이션 파일로만 합니다. 수집 프로그램은 API를 거치지 않고 DB에 직접 저장하므로, 구조를 바꾸는 경로를 하나로 둡니다.
 
 ## 상태와 오류
 
-- 실행 `status`는 `queued`, `running`, `completed`, `needs_review`, `failed`, `stopped`를 사용합니다.
-- `completed`는 해당 실행의 점검이 끝났다는 뜻입니다. 결과에 별도 검토 항목이 있으면 `needs_review`로 보여줍니다.
-- 조건·교정 기억의 `status`는 `candidate`, `verified`, `needs_review`, `rejected`, `retired`를 사용합니다.
+- 실행 `status`는 진행 단계만 나타내며 `queued`, `running`, `completed`, `failed`, `stopped`를 사용합니다.
+- `needs_review`는 실행 상태로 저장하지 않습니다. 실행이 끝난 뒤 조건 중 `needs_review`가 있으면 API가 그 실행을 "확인 필요"로 계산해 보여줍니다. 진행 단계와 검토 필요 여부를 한 칸에 두면, 사람이 검토를 마칠 때 실행 기록을 고쳐야 하기 때문입니다.
+- 조건의 `status`는 `candidate`, `verified`, `needs_review`, `rejected`를 사용합니다.
+- 교정 기억의 `status`는 `candidate`, `verified`, `needs_review`, `rejected`, `retired`를 사용합니다. 지금 적용하는 지침은 `verified`이며, 지침마다 `verified` 버전은 하나입니다. 이전 버전은 `retired`로 바꿉니다.
+- 검토의 판정은 `correct`(맞음), `wrong`(틀림)을 사용합니다.
+- 상태값은 소문자(`candidate`), 오류 유형 코드는 대문자(`MISSING_BASE_DATE`)로 씁니다.
 - 정상 조건도 확인한 원문 버전과 검사 결과를 함께 남깁니다. AI가 출력한 신뢰도만으로 정답을 확정하지 않습니다.
-- 초기 오류 유형은 `MISSING_BODY`, `MISSING_ATTACHMENT`, `WRONG_TABLE_VALUE`, `MISSING_BASE_DATE`, `MISSING_EXCEPTION`, `EVIDENCE_MISMATCH`, `UNKNOWN`을 후보로 둡니다.
+- 초기 오류 유형은 아래 후보로 둡니다. 모두 수집된 원문을 AI가 잘못 읽은 경우입니다. 본문·첨부를 수집하지 못한 경우는 오류 유형이 아니라 수집 실패 기록에 단계(접속, 본문 수집, 파일 다운로드, 텍스트 추출)와 함께 남깁니다.
+
+| 오류 유형 | 뜻 |
+| --- | --- |
+| `MISSING_BODY` | 수집된 본문에 있는 조건을 AI가 결과에 넣지 않음 |
+| `MISSING_ATTACHMENT` | 수집된 첨부에 있는 조건을 AI가 결과에 넣지 않음 |
+| `WRONG_TABLE_VALUE` | 표에서 값을 잘못 읽음 (다른 행·열의 값 등) |
+| `MISSING_BASE_DATE` | 기준일이 필요한 조건에서 기준일을 빠뜨림 |
+| `MISSING_EXCEPTION` | 제외 대상·단서 같은 예외 조건을 빠뜨림 |
+| `EVIDENCE_MISMATCH` | 읽은 값과 제시한 근거 문장이 맞지 않음 |
+| `UNKNOWN` | 위에 해당하지 않음. 사유를 문장으로 남김 |
 - 판단할 자료가 없거나 해석이 합의되지 않으면 값은 `null`, 상태는 `needs_review`, 사유는 문장으로 남깁니다.
 - 기준일이 필요한 조건의 기준일 누락은 추출 오류입니다. 날짜 계산 오류는 계산 단계 오류로 구분합니다.
 

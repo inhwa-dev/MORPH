@@ -30,7 +30,29 @@ def verify_evidence(source_text, evidence):
         return "원문에 근거 문구 있음"
     return "확인 필요: 원문에서 근거 문구를 찾지 못함"
 
+def verify_single_response(source_path, response_path, expected):
+    source_text = source_path.read_text(encoding="utf-8-sig")
+    response = json.loads(response_path.read_text(encoding="utf-8-sig"))
+
+    if response.get("sample_file") != source_path.name:
+        raise SystemExit("원문 파일과 응답 파일이 서로 맞지 않습니다.")
+
+    deadline_result = verify_deadline(expected, response.get("application_deadline"))
+    evidence_result = verify_evidence(source_text, response.get("evidence"))
+
+    print("평가 공고:", response.get("notice_title", source_path.name))
+    print("마감일 검증:", deadline_result)
+    print("근거 검증:", evidence_result)
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--single"]:
+        if len(sys.argv) != 5:
+            raise SystemExit(
+                '사용법: verify_reanalysis.py --single 원문.txt 응답.json "기대 마감일"'
+            )
+        verify_single_response(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+        raise SystemExit(0)
+
     sample_name = sys.argv[1] if len(sys.argv) > 1 else "deadline_evaluation_sample.json"
     sample_path = Path(__file__).with_name(sample_name)
     sample = json.loads(sample_path.read_text(encoding="utf-8"))

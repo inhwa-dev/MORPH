@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def select_instruction(candidate, field, error_type, *, allow_candidate=False):
-    allowed = {"active", "candidate"} if allow_candidate else {"active"}
+    allowed = {"verified", "candidate"} if allow_candidate else {"verified"}
 
     if candidate["status"] not in allowed:
         return None
@@ -24,8 +24,8 @@ def classify_deadline_error(expected, extracted):
     extracted_date = datetime.strptime(extracted, "%Y-%m-%d %H:%M").date()
 
     if expected_date != extracted_date:
-        return "deadline_date_mismatch"
-    return "deadline_time_mismatch"
+        return "DEADLINE_DATE_MISMATCH"
+    return "DEADLINE_TIME_MISMATCH"
 
 if __name__ == "__main__":
     folder = Path(__file__).parent

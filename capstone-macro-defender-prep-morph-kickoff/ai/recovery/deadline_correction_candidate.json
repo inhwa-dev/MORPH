@@ -1,4 +1,6 @@
 {
+  "memory_key": "application-deadline-time",
+  "version": 1,
   "status": "candidate",
   "source_review": "deadline_review_sample.json",
   "field": "application_deadline",

@@ -43,6 +43,12 @@ def verify_single_response(source_path, response_path, expected):
     print("평가 공고:", response.get("notice_title", source_path.name))
     print("마감일 검증:", deadline_result)
     print("근거 검증:", evidence_result)
+    deadline_ok = deadline_result in {
+        "마감 일시 일치",
+        "마감 날짜 일치 (시각 미명시)",
+    }
+    evidence_found = evidence_result == "원문에 근거 문구 있음"
+    return deadline_ok and evidence_found
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--single"]:
@@ -50,8 +56,10 @@ if __name__ == "__main__":
             raise SystemExit(
                 '사용법: verify_reanalysis.py --single 원문.txt 응답.json "기대 마감일"'
             )
-        verify_single_response(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
-        raise SystemExit(0)
+        passed = verify_single_response(
+            Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+        )
+        raise SystemExit(0 if passed else 1)
 
     sample_name = sys.argv[1] if len(sys.argv) > 1 else "deadline_evaluation_sample.json"
     sample_path = Path(__file__).with_name(sample_name)

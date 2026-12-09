@@ -27,21 +27,28 @@
 
 ## 로컬 DB 실행 (Windows PowerShell)
 
-Docker Desktop에서 Linux 컨테이너 엔진을 켜고 `MORPH` Git 루트에서 `docker compose up`을 실행합니다. PostgreSQL 17이 준비되면 Flyway가 V1~V5를 적용합니다. 같은 창에서 검증을 이어가려면 아래처럼 백그라운드에서 실행합니다.
+Docker Desktop을 열고 Linux 엔진이 시작될 때까지 기다립니다. 파일 탐색기에서 `compose.yaml`이 있는 `MORPH` 폴더를 열고, 주소 표시줄에 `powershell`을 입력해 Enter를 누릅니다. 아래 명령을 한 줄씩 실행합니다. 첫 명령에서 `compose.yaml`이 보여야 합니다.
 
 ```powershell
+Get-Item -LiteralPath .\compose.yaml
 docker compose up -d
 docker compose wait flyway
 docker compose ps -a
 ```
 
-`db`가 `healthy`이고 `flyway`가 `Exited (0)`이면 성공입니다. 기본 접속 정보는 `127.0.0.1:5433`, DB와 사용자 `morph`, 로컬 개발용 암호 `morph-local-dev`입니다.
+`up -d`는 DB를 백그라운드에서 시작하고, `wait flyway`는 V1~V5 적용이 끝날 때까지 기다립니다. `ps -a`의 `STATUS` 열에 `db`는 `Up … (healthy)`, `flyway`는 `Exited (0) …`로 표시되면 성공입니다. 명령이 실패하면 아래 **포트 충돌과 로그**를 확인합니다.
+
+기본 접속 주소는 `127.0.0.1:5433`입니다. DB와 사용자 이름은 `morph`, 로컬 개발용 암호는 `morph-local-dev`입니다.
+
+### 사용 후 정지
+
+실행한 PowerShell 창에서 `docker compose down`을 실행합니다. 컨테이너가 내려가고 DB 데이터는 볼륨에 남습니다. `docker compose down -v`는 현재 프로젝트의 볼륨과 DB 데이터를 삭제하므로, 데이터 초기화가 필요할 때만 실행합니다.
 
 ### 새 로컬 DB에서 적용 및 재기동 확인
 
-별도 새 볼륨으로 검증하려면 시작 전에 `$env:COMPOSE_PROJECT_NAME = 'morph-v5-smoke-01'`처럼 아직 쓰지 않은 프로젝트 이름을 정하고, 재기동까지 같은 PowerShell 창을 사용합니다.
+일반 실행을 마쳤다면 먼저 위 방법으로 정지해 5433 포트를 비웁니다. 별도 PowerShell 창을 같은 `MORPH` 폴더에서 열고, `$env:COMPOSE_PROJECT_NAME = 'morph-v5-smoke-01'`처럼 아직 쓰지 않은 이름을 설정합니다. 이 창에서 위 시작 명령을 실행하고 검증이 끝날 때까지 같은 창을 사용합니다.
 
-DB와 Flyway 상태를 확인한 뒤 `docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph`로 접속합니다. 성공한 버전 `1`~`5`가 각각 한 번씩 나오고 `pg_trgm`이 조회되어야 합니다.
+DB와 Flyway 상태를 확인한 뒤 `docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph`로 접속합니다. 이력은 버전 `1`~`5`가 각각 한 행씩 `success = t`로 나와야 하고, `pg_trgm`은 한 행이 나와야 합니다. 재기동과 비교할 수 있도록 체크섬 5개를 확인합니다.
 
 ```sql
 SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank;
@@ -61,9 +68,20 @@ SELECT id, status, instruction FROM correction_memories
 WHERE memory_key = 'compose-smoke-deadline' AND version = 1;
 ```
 
-`\q`로 나온 뒤 `docker compose down`과 `docker compose up -d`를 순서대로 실행하고 `docker compose wait flyway`로 기다립니다. `down -v`는 볼륨을 삭제합니다. `docker compose logs flyway`에서 새 마이그레이션이 없음을 확인한 뒤, `SELECT`만 다시 실행해 체크섬 5건과 후보 ID 1건이 동일한지 확인합니다.
+후보가 `candidate` 상태로 한 행 조회되면 `id`를 확인합니다. `\q`를 입력해 PowerShell로 돌아온 뒤 같은 볼륨으로 다시 실행합니다.
+
+```powershell
+docker compose down
+docker compose up -d
+docker compose wait flyway
+docker compose logs flyway
+```
+
+로그에 `Current version of schema "public": 5`와 `No migration necessary.`가 있는지 확인합니다. `docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph`로 다시 접속해 `SELECT`만 실행합니다. 이력 5행의 체크섬, `pg_trgm` 한 행, 후보 한 행의 `id`가 이전과 같으면 성공입니다.
+
+`\q`로 나온 뒤 `docker compose down`으로 검증 환경을 정지합니다. 임시 검증 데이터까지 지워도 되는 경우에만 같은 창에서 `down` 대신 `docker compose down -v`를 실행합니다. 정리를 마치면 `Remove-Item Env:COMPOSE_PROJECT_NAME`으로 임시 프로젝트 설정을 해제하거나 검증 창을 닫습니다.
 
 ### 포트 충돌과 로그
 
-- `docker ps --format 'table {{.Names}}\t{{.Ports}}'`로 `:5433->` 매핑을 확인합니다. Windows 앱의 점유는 `Get-NetTCPConnection -LocalPort 5433 -State Listen -ErrorAction SilentlyContinue`로 확인합니다. 충돌 시 실행 전에 `$env:MORPH_DB_PORT = '5434'`를 설정합니다.
+- `docker ps --format 'table {{.Names}}\t{{.Ports}}'`로 `:5433->` 매핑을 확인합니다. Windows 앱의 점유는 `Get-NetTCPConnection -LocalPort 5433 -State Listen -ErrorAction SilentlyContinue`로 확인합니다. 충돌 시 `$env:MORPH_DB_PORT = '5434'`를 설정한 PowerShell 창에서 실행하면, Windows 앱이나 DB 도구의 접속 주소는 `127.0.0.1:5434`가 됩니다. 이 설정은 현재 PowerShell 창에 적용됩니다.
 - 마이그레이션 오류는 `docker compose logs flyway`에서 확인합니다. DB 연결이나 준비 상태 오류는 `docker compose logs db`도 확인합니다.

@@ -24,3 +24,38 @@
 ## 현재 준비 상태
 
 저장소에는 개발 방향, 역할별 첫 작업, 연결 예시와 파일별 설명이 정리되어 있습니다. 실행 코드의 빈 파일은 담당자가 구현할 자리입니다. 기술 스택과 세부 인터페이스는 역할 회의 후 팀이 확정합니다.
+
+## 로컬 DB 실행 (Windows PowerShell)
+
+Docker Desktop에서 Linux 컨테이너 엔진을 켜고 `MORPH` Git 루트에서 `docker compose up`을 실행합니다. PostgreSQL 17이 준비되면 Flyway가 V1~V5를 적용합니다. 같은 창에서 검증을 이어가려면 아래처럼 백그라운드에서 실행합니다.
+
+```powershell
+docker compose up -d
+docker compose wait flyway
+docker compose ps -a
+```
+
+`db`가 `healthy`이고 `flyway`가 `Exited (0)`이면 성공입니다. 기본 접속 정보는 `127.0.0.1:5433`, DB와 사용자 `morph`, 로컬 개발용 암호 `morph-local-dev`입니다.
+
+### 새 로컬 DB에서 적용 및 재기동 확인
+
+`docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph`로 접속합니다. 처음 두 조회에서 성공한 버전 `1`~`5`가 각각 한 번씩 나오고 `pg_trgm`이 조회되어야 합니다.
+
+```sql
+SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank;
+SELECT extname, extversion FROM pg_extension WHERE extname = 'pg_trgm';
+
+INSERT INTO correction_memories (memory_key, version, status, error_type, field, instruction)
+VALUES ('compose-smoke-deadline', 1, 'candidate', 'DEADLINE_TIME_MISMATCH',
+        'application_deadline', '마감 날짜만 명시되면 임의의 시각을 붙이지 않는다.');
+
+SELECT id, status, instruction FROM correction_memories
+WHERE memory_key = 'compose-smoke-deadline' AND version = 1;
+```
+
+후보는 새 로컬 DB에 한 번만 삽입합니다. `\q`로 나온 뒤 `docker compose down`과 `docker compose up -d`를 순서대로 실행하고 `docker compose wait flyway`로 기다립니다. `down -v`는 볼륨을 삭제합니다. `docker compose logs flyway`에서 새 마이그레이션이 없음을 확인하고, 조회를 반복해 같은 체크섬 5건과 같은 후보 ID 1건을 확인합니다.
+
+### 포트 충돌과 로그
+
+- `docker ps --format 'table {{.Names}}\t{{.Ports}}'`로 `:5433->` 매핑을 확인합니다. Windows 앱의 점유는 `Get-NetTCPConnection -LocalPort 5433 -State Listen -ErrorAction SilentlyContinue`로 확인합니다. 충돌 시 실행 전에 `$env:MORPH_DB_PORT = '5434'`를 설정합니다.
+- 마이그레이션 오류는 `docker compose logs flyway`에서 확인합니다. DB 연결이나 준비 상태 오류는 `docker compose logs db`도 확인합니다.

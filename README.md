@@ -39,21 +39,29 @@ docker compose ps -a
 
 ### 새 로컬 DB에서 적용 및 재기동 확인
 
-`docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph`로 접속합니다. 처음 두 조회에서 성공한 버전 `1`~`5`가 각각 한 번씩 나오고 `pg_trgm`이 조회되어야 합니다.
+별도 새 볼륨으로 검증하려면 시작 전에 `$env:COMPOSE_PROJECT_NAME = 'morph-v5-smoke-01'`처럼 아직 쓰지 않은 프로젝트 이름을 정하고, 재기동까지 같은 PowerShell 창을 사용합니다.
+
+DB와 Flyway 상태를 확인한 뒤 `docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph`로 접속합니다. 성공한 버전 `1`~`5`가 각각 한 번씩 나오고 `pg_trgm`이 조회되어야 합니다.
 
 ```sql
 SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank;
 SELECT extname, extversion FROM pg_extension WHERE extname = 'pg_trgm';
+```
 
+합성 후보는 새 로컬 DB에 한 번만 삽입합니다.
+
+```sql
 INSERT INTO correction_memories (memory_key, version, status, error_type, field, instruction)
 VALUES ('compose-smoke-deadline', 1, 'candidate', 'DEADLINE_TIME_MISMATCH',
         'application_deadline', '마감 날짜만 명시되면 임의의 시각을 붙이지 않는다.');
+```
 
+```sql
 SELECT id, status, instruction FROM correction_memories
 WHERE memory_key = 'compose-smoke-deadline' AND version = 1;
 ```
 
-후보는 새 로컬 DB에 한 번만 삽입합니다. `\q`로 나온 뒤 `docker compose down`과 `docker compose up -d`를 순서대로 실행하고 `docker compose wait flyway`로 기다립니다. `down -v`는 볼륨을 삭제합니다. `docker compose logs flyway`에서 새 마이그레이션이 없음을 확인하고, 조회를 반복해 같은 체크섬 5건과 같은 후보 ID 1건을 확인합니다.
+`\q`로 나온 뒤 `docker compose down`과 `docker compose up -d`를 순서대로 실행하고 `docker compose wait flyway`로 기다립니다. `down -v`는 볼륨을 삭제합니다. `docker compose logs flyway`에서 새 마이그레이션이 없음을 확인한 뒤, `SELECT`만 다시 실행해 체크섬 5건과 후보 ID 1건이 동일한지 확인합니다.
 
 ### 포트 충돌과 로그
 

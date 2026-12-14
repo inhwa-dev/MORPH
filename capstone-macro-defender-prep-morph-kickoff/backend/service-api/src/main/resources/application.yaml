@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: service-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/morph}
+    username: ${DB_USER:morph}
+    password: ${DB_PASSWORD:morph-local-dev}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false

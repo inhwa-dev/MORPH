@@ -2,10 +2,25 @@ spring:
   application:
     name: service-api
   datasource:
+    # ${환경변수:기본값} — 환경변수가 있으면 그 값, 없으면 기본값(내 PC의 Compose DB)
     url: ${DB_URL:jdbc:postgresql://localhost:5433/morph}
     username: ${DB_USER:morph}
     password: ${DB_PASSWORD:morph-local-dev}
   jpa:
     hibernate:
+      # 테이블을 만들거나 고치지 않고, 엔티티와 DB가 맞는지 검사만 한다 (DB 구조는 Flyway 파일로만 바꾼다)
       ddl-auto: validate
     open-in-view: false
+  jackson:
+    # JSON 칸 이름을 memory_key 같은 snake_case로 (팀 문서·프론트 화면 초안과 같은 규칙)
+    property-naming-strategy: SNAKE_CASE
+    # 시간을 한국 시간(+09:00)으로 내보낸다. 없으면 UTC(Z)로 나가서 posted_at(+09:00)과 섞인다
+    time-zone: Asia/Seoul
+
+server:
+  port: ${PORT:8080}
+
+app:
+  cors:
+    # 프론트 화면이 이 API를 부를 수 있는 주소 (쉼표로 여러 개)
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}

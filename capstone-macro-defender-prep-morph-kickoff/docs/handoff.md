@@ -43,7 +43,7 @@
 
 ```json
 {
-  "run_id": "demo-run-001",
+  "extraction_run_id": "demo-run-001",
   "notice_version_id": "demo-notice-001-v1",
   "conditions": [
     {

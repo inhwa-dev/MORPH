@@ -36,6 +36,34 @@ Apple Silicon Mac에서도 2단계부터 그대로 진행합니다. Compose가 F
 
 이전 안내를 따라 `DOCKER_DEFAULT_PLATFORM`을 설정한 터미널이라면 `unset DOCKER_DEFAULT_PLATFORM`으로 해제합니다. Intel용 PostgreSQL 이미지가 계속 선택되면 `docker pull --platform linux/arm64 postgres:17.12-bookworm`으로 Apple Silicon용 이미지를 받습니다. 그런 다음 2단계에서 연 `compose.yaml`이 있는 폴더에서 `docker compose down`으로 기존 컨테이너를 내리고, 3단계의 명령으로 시작합니다. DB 데이터는 볼륨에 남습니다.
 
+##### PostgreSQL이 Apple Silicon용으로 실행되는지 확인
+
+3단계에서 `db`가 `healthy`로 표시되면, `compose.yaml`이 있는 폴더의 같은 터미널에서 아래 두 명령을 실행합니다.
+
+```sh
+docker image inspect --format '{{.Os}}/{{.Architecture}}' "$(docker compose images -q db)"
+docker compose exec -T db uname -m
+```
+
+첫 명령은 현재 DB 컨테이너가 사용하는 이미지의 CPU 방식을 보여줍니다. Apple Silicon에서는 `linux/arm64`가 정상입니다. 두 번째 명령은 실행 중인 DB 컨테이너에서 CPU 방식을 확인하며, 정상 결과는 `aarch64`입니다. `linux/amd64`나 `x86_64`가 보이면 PostgreSQL이 Intel용으로 실행 중이므로 위의 이미지 전환 절차를 확인합니다.
+
+##### 기존 Intel용 DB가 시작되지 않을 때
+
+기존 프로젝트를 실행했던 터미널에서 `docker compose logs db`로 오류를 확인한 뒤 `docker compose down`으로 컨테이너를 내립니다. 데이터가 든 기존 볼륨은 보존됩니다. `docker compose down -v`는 이 볼륨을 삭제하므로 기존 프로젝트에서는 사용하지 마세요.
+
+같은 `compose.yaml` 폴더에서 **새 터미널**을 열고, 아직 쓰지 않은 프로젝트 이름과 비어 있는 포트를 지정합니다. 예시의 `55437`이 사용 중이면 다른 빈 포트로 바꿉니다.
+
+```sh
+unset DOCKER_DEFAULT_PLATFORM
+export COMPOSE_PROJECT_NAME=morph-arm64-check-01
+export MORPH_DB_PORT=55437
+docker compose up -d
+docker compose wait flyway
+docker compose ps -a
+```
+
+새 프로젝트는 자체 빈 볼륨에 DB를 만듭니다. `db`가 `healthy`, `flyway`가 `Exited (0)`이면 위의 CPU 확인 명령도 실행합니다. 이 결과는 새 DB의 실행 확인이며, 기존 데이터 복구 여부는 별도로 확인해야 합니다. 검증을 마치면 **테스트 터미널에서** `docker compose down`을 실행하고 창을 닫습니다.
+
 ### 2. 프로젝트 폴더 준비
 
 GitHub PR을 검토한다면 PR 상단에서 **변경을 올린 브랜치**의 전체 프로젝트를 받습니다. Git을 처음 사용한다면 해당 브랜치의 파일 목록에서 **Code → Download ZIP**을 눌러 압축을 풀어도 됩니다. 이미 Git으로 복제했다면 PR의 작업 브랜치로 전환합니다.

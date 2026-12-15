@@ -4,7 +4,7 @@ MORPH는 공공 지원사업 공고의 본문과 첨부파일을 수집하고, �
 
 ## 로컬 DB 실행
 
-이 안내는 **Windows와 macOS**에서 로컬 DB를 처음 실행하는 팀원을 위한 문서입니다. Docker Compose를 실행하면 PostgreSQL 17이 시작되고, Flyway가 DB에 연결할 수 있을 때 V1~V5 SQL을 순서대로 적용합니다. 팀원마다 자신의 PC에 별도 테스트 DB가 생깁니다. Spring Boot API와 화면 실행은 후속 작업입니다.
+이 안내는 **Windows와 macOS**에서 로컬 DB를 처음 실행하는 팀원을 위한 문서입니다. Docker Compose를 실행하면 PostgreSQL 17이 시작되고, DB가 준비되면 Flyway가 폴더에 있는 새 SQL 파일을 버전 순서대로 적용합니다. 현재 파일은 V1~V5이며, V6 이상이 추가되면 다음 실행에서 적용됩니다. 팀원마다 자신의 PC에 별도 테스트 DB가 생깁니다. Spring Boot API와 화면 실행은 후속 작업입니다.
 
 ### 1. Docker Desktop 설치
 
@@ -32,13 +32,9 @@ docker compose version
 
 #### Apple Silicon에서 Flyway 실행
 
-현재 PostgreSQL 이미지는 Apple Silicon용(`linux/arm64`)을 제공하지만, 이 프로젝트가 고정한 Flyway 태그는 Intel용(`linux/amd64`)만 제공합니다. Apple Silicon Mac에서는 3단계를 실행하기 전에 같은 터미널에서 아래 명령을 입력해 Intel용 이미지를 사용할 수 있게 설정합니다. 이 설정은 현재 터미널에서 실행하는 Docker 명령에 적용됩니다.
+Apple Silicon Mac에서도 2단계부터 그대로 진행합니다. Compose가 Flyway에만 Intel용 이미지(`linux/amd64`)를 지정합니다. PostgreSQL은 Docker 엔진에 맞는 Apple Silicon용 이미지(`linux/arm64`)를 사용합니다.
 
-```sh
-export DOCKER_DEFAULT_PLATFORM=linux/amd64
-```
-
-이 방법은 Docker Desktop의 Intel 이미지 에뮬레이션을 사용합니다. 실제 Mac에서의 DB 기동은 아직 확인하지 않았습니다. 인프라 검증을 별도 터미널에서 진행할 때도 같은 설정을 먼저 입력하고, 사용을 마치면 터미널을 닫거나 `unset DOCKER_DEFAULT_PLATFORM`을 실행합니다.
+이전 안내를 따라 `DOCKER_DEFAULT_PLATFORM`을 설정한 터미널이라면 `unset DOCKER_DEFAULT_PLATFORM`으로 해제합니다. 이미 내려받은 Intel용 PostgreSQL 이미지가 계속 선택되면 `docker pull --platform linux/arm64 postgres:17.12-bookworm`으로 Apple Silicon용 이미지를 받은 뒤 다시 시작합니다.
 
 ### 2. 프로젝트 폴더 준비
 
@@ -95,7 +91,7 @@ docker compose exec db psql -X -v ON_ERROR_STOP=1 -U morph -d morph
 
 #### V1~V5 적용 확인
 
-`morph=#` 화면에서 다음 SQL을 실행합니다. 버전 `1`~`5`가 각각 한 줄씩 나오고 `success`가 모두 `t`인지 확인합니다. `pg_trgm`은 검색에 사용하는 PostgreSQL 확장이며, 두 번째 결과에 한 줄이 나와야 합니다.
+`morph=#` 화면에서 다음 SQL을 실행합니다. 현재 V1~V5 파일을 적용하면 버전 `1`~`5`가 각각 한 줄씩 나오고 `success`는 모두 `t`입니다. 이후 버전 파일이 있는 경우 그 버전도 결과에 표시됩니다. `pg_trgm`은 검색에 사용하는 PostgreSQL 확장이며, 두 번째 결과에 한 줄이 나와야 합니다.
 
 ```sql
 SELECT version, checksum, success
@@ -161,7 +157,7 @@ docker compose wait flyway
 docker compose logs flyway
 ```
 
-Flyway 로그에서 현재 버전이 5이고 새로 적용할 항목이 없음을 확인합니다. DB에 다시 접속해 앞의 `SELECT`만 실행합니다. 체크섬 5개와 후보의 ID가 이전과 같으면 재기동 검증이 통과한 것입니다.
+SQL 파일을 추가하지 않고 다시 시작했다면 Flyway 로그에 이전과 같은 버전과 새로 적용할 항목이 없다는 메시지가 표시됩니다. DB에 다시 접속해 앞의 `SELECT`만 실행합니다. 적용 이력의 체크섬과 후보의 ID가 이전과 같으면 재기동 검증이 통과한 것입니다.
 
 검증을 마치면 `docker compose down`으로 종료하고 창을 닫습니다. 해당 임시 프로젝트의 데이터까지 삭제해야 할 때만 프로젝트 이름을 확인한 뒤 `docker compose down -v`를 사용합니다. `-v`는 DB 데이터가 든 볼륨을 삭제합니다.
 

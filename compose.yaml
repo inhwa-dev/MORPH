@@ -18,6 +18,7 @@ services:
 
   flyway:
     image: redgate/flyway:13.13.0-alpine
+    platform: linux/amd64
     depends_on:
       db:
         condition: service_healthy
@@ -33,7 +34,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    command: ["-target=5", "migrate"]
+    command: ["migrate"]
 
 volumes:
   postgres-data:

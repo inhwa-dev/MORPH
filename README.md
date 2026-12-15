@@ -4,7 +4,7 @@ MORPH는 공공 지원사업 공고의 본문과 첨부파일을 수집하고, �
 
 ## 로컬 DB 실행
 
-이 안내는 **Windows와 macOS**에서 로컬 DB를 처음 실행하는 팀원을 위한 문서입니다. Docker Compose를 실행하면 PostgreSQL 17이 시작되고, DB가 준비되면 Flyway가 폴더에 있는 새 SQL 파일을 버전 순서대로 적용합니다. 현재 파일은 V1~V5이며, V6 이상이 추가되면 다음 실행에서 적용됩니다. 팀원마다 자신의 PC에 별도 테스트 DB가 생깁니다. Spring Boot API와 화면 실행은 후속 작업입니다.
+이 안내는 **Windows와 macOS**에서 로컬 DB를 처음 실행하는 팀원을 위한 문서입니다. Docker Compose를 실행하면 PostgreSQL 17이 시작되고, DB가 준비되면 Flyway가 폴더에 있는 미적용 SQL 파일을 버전 순서대로 실행합니다. 현재 파일은 V1~V5이며, V6 이상이 추가되면 다음 실행의 적용 대상이 됩니다. 팀원마다 자신의 PC에 별도 테스트 DB가 생깁니다. Spring Boot API와 화면 실행은 후속 작업입니다.
 
 ### 1. Docker Desktop 설치
 
@@ -34,7 +34,7 @@ docker compose version
 
 Apple Silicon Mac에서도 2단계부터 그대로 진행합니다. Compose가 Flyway에만 Intel용 이미지(`linux/amd64`)를 지정합니다. PostgreSQL은 Docker 엔진에 맞는 Apple Silicon용 이미지(`linux/arm64`)를 사용합니다.
 
-이전 안내를 따라 `DOCKER_DEFAULT_PLATFORM`을 설정한 터미널이라면 `unset DOCKER_DEFAULT_PLATFORM`으로 해제합니다. 이미 내려받은 Intel용 PostgreSQL 이미지가 계속 선택되면 `docker pull --platform linux/arm64 postgres:17.12-bookworm`으로 Apple Silicon용 이미지를 받은 뒤 다시 시작합니다.
+이전 안내를 따라 `DOCKER_DEFAULT_PLATFORM`을 설정한 터미널이라면 `unset DOCKER_DEFAULT_PLATFORM`으로 해제합니다. Intel용 PostgreSQL 이미지가 계속 선택되면 `docker pull --platform linux/arm64 postgres:17.12-bookworm`으로 Apple Silicon용 이미지를 받습니다. 그런 다음 2단계에서 연 `compose.yaml`이 있는 폴더에서 `docker compose down`으로 기존 컨테이너를 내리고, 3단계의 명령으로 시작합니다. DB 데이터는 볼륨에 남습니다.
 
 ### 2. 프로젝트 폴더 준비
 

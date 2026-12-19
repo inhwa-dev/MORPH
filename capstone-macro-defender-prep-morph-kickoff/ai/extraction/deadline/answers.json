@@ -1,0 +1,146 @@
+[
+  {
+    "id": "C01",
+    "title": "2026년 미래 청년 일자리 사업 참여자 모집 (공고 제2026-1444호)",
+    "source_url": "https://news.seoul.go.kr/gov/archives/577865",
+    "synthetic": false,
+    "tag": "공고기간과 신청기간이 따로 있음, 시각 있음",
+    "answer_deadline": "2026-05-31 23:59",
+    "answer_evidence": "신청기간 : 2026. 5. 18.(월) ∼ 5. 31.(일) 23:59까지"
+  },
+  {
+    "id": "C02",
+    "title": "2026년 서울시 시민참여예산 청년 서포터즈 모집",
+    "source_url": "https://news.seoul.go.kr/gov/archives/576942",
+    "synthetic": false,
+    "tag": "시각 없음, '모집기간' 표현",
+    "answer_deadline": "2026-04-24",
+    "answer_evidence": "모집기간 : 2026. 4. 6.(월) ~ 4. 24.(금)"
+  },
+  {
+    "id": "C03",
+    "title": "2026년 청년 월세 한시 특별지원 2차 모집 (팀 가상 공고 1)",
+    "source_url": "https://example.org/demo-board/001",
+    "synthetic": false,
+    "tag": "팀 개발용 가상 공고, 항목 이름과 날짜가 다른 줄, 시각 있음",
+    "answer_deadline": "2026-11-28 18:00",
+    "answer_evidence": "2026. 11. 17.(월) 10:00 ~ 2026. 11. 28.(금) 18:00"
+  },
+  {
+    "id": "C04",
+    "title": "2026년 서울 청년 자산형성 지원 신규 참여자 모집 (팀 가상 공고 2)",
+    "source_url": "https://example.org/demo-board/002",
+    "synthetic": false,
+    "tag": "팀 개발용 가상 공고, 시각 없음, 표 포함",
+    "answer_deadline": "2026-11-21",
+    "answer_evidence": "신청 기간: 2026. 11. 3. ~ 2026. 11. 21."
+  },
+  {
+    "id": "C05",
+    "title": "2026년 서울시 청년 마음건강 지원사업 3차 참여자 모집",
+    "source_url": "https://news.seoul.go.kr/gov/archives/579367",
+    "synthetic": false,
+    "tag": "'17시' 표기, 조기마감 단서",
+    "answer_deadline": "2026-07-23 17:00",
+    "answer_evidence": "신청기간:2026년 7월 20일(월) 10시 ~ 7월 23일(목) 17시 (※ 조기마감 시 신청 불가)"
+  },
+  {
+    "id": "C06",
+    "title": "2026년 서울시 청년 마음건강 지원사업 4차 참여자 모집(추가모집)",
+    "source_url": "https://news.seoul.go.kr/gov/?p=580787",
+    "synthetic": false,
+    "tag": "'17시' 표기, 조기마감 단서, 추가모집",
+    "answer_deadline": "2026-09-15 17:00",
+    "answer_evidence": "신청기간:2026년 9월 10일(목) 17시 ~ 9월 15일(화) 17시 (※ 조기마감 시 신청 불가)"
+  },
+  {
+    "id": "C07",
+    "title": "2026년 미래 청년 일자리 사업 참여자 2차 모집 (요약문)",
+    "source_url": "https://news.seoul.go.kr/gov/archives/tag/%ec%b2%ad%eb%85%84",
+    "synthetic": false,
+    "tag": "'신청기간' 같은 항목 이름이 없는 줄글, 연도 생략, 두 번째 날짜에 '월' 생략",
+    "answer_deadline": "2026-08-14 18:00",
+    "answer_evidence": "8월3∼14일 18시까지"
+  },
+  {
+    "id": "C08",
+    "title": "2026년 여름 서울시 청년 시정 서포터즈 모집 공고",
+    "source_url": "https://news.seoul.go.kr/gov/archives/578299",
+    "synthetic": false,
+    "tag": "끝 날짜의 연도 생략",
+    "answer_deadline": "2026-06-12 17:00",
+    "answer_evidence": "모집기간 : 2026. 6. 8.(월) 10:00 ~ 6. 12.(금) 17:00"
+  },
+  {
+    "id": "C09",
+    "title": "2027년 서울영커리언스 인턴십 참여기업 모집 공고",
+    "source_url": "https://www.seoul.go.kr/news/news_notice.do?nttNo=471303",
+    "synthetic": false,
+    "tag": "제목 연도(2027)와 마감 연도(2026)가 다름",
+    "answer_deadline": "2026-12-18 15:00",
+    "answer_evidence": "모집기간 : 2026. 11. 30.(월) 15:00 ~ 12. 18.(금) 15:00"
+  },
+  {
+    "id": "C10",
+    "title": "2026년 겨울 서울시 청년 시정 서포터즈 모집",
+    "source_url": "https://news.seoul.go.kr/gov/archives/573311",
+    "synthetic": false,
+    "tag": "제목은 2026년인데 모집은 2025년, 근무기간 날짜가 같이 있어 마감일로 혼동 가능",
+    "answer_deadline": "2025-12-19 18:00",
+    "answer_evidence": "모집기간 : 2025. 12. 15.(월) 10:00 - 12. 19.(금) 18:00"
+  },
+  {
+    "id": "C11",
+    "title": "서울 매력일자리 2026년 공공형 참여자 모집",
+    "source_url": "https://news.seoul.go.kr/economy/archives/570024",
+    "synthetic": false,
+    "tag": "모집 공고 기간과 접수 기간이 다름, 선발 일정(2월)이 같이 있음",
+    "answer_deadline": "2026-01-09",
+    "answer_evidence": "접수 기간: 2026년 1월 5일(월) ~ 1월 9일(금)"
+  },
+  {
+    "id": "C12",
+    "title": "2026년 서울청년문화패스 신청자 모집",
+    "source_url": "https://mediahub.seoul.go.kr/archives/2016502",
+    "synthetic": false,
+    "tag": "상시 접수 (마감일 없음, 정답은 null)",
+    "answer_deadline": null,
+    "answer_evidence": "신청접수 : 2025. 12. 22. 오전 10시~ 상시 접수"
+  },
+  {
+    "id": "C13",
+    "title": "2026년 서울시 글로벌 SNS 서포터즈 모집",
+    "source_url": "https://news.seoul.go.kr/gov/archives/tag/%eb%aa%a8%ec%a7%91",
+    "synthetic": false,
+    "tag": "한 줄에 여러 정보, (KST) 표기",
+    "answer_deadline": "2026-02-25 23:59",
+    "answer_evidence": "모집: 2026. 2. 12.(목) ~ 2026. 2. 25.(수) 23:59 (KST)"
+  },
+  {
+    "id": "T1",
+    "title": "[가상 문장] 예산 소진 시까지",
+    "source_url": "(직접 만든 문장)",
+    "synthetic": true,
+    "tag": "마감 날짜 없음 (정답은 null)",
+    "answer_deadline": null,
+    "answer_evidence": "신청 마감: 예산 소진 시까지"
+  },
+  {
+    "id": "T2",
+    "title": "[가상 문장] 접수기간 연장 공지",
+    "source_url": "(직접 만든 문장)",
+    "synthetic": true,
+    "tag": "기간이 연장됨 (바뀐 날짜가 정답)",
+    "answer_deadline": "2026-12-17",
+    "answer_evidence": "(※ 12. 17.까지 연장)"
+  },
+  {
+    "id": "T3",
+    "title": "[가상 문장] 본문 없음",
+    "source_url": "(직접 만든 문장)",
+    "synthetic": true,
+    "tag": "글자를 못 뽑은 경우(text가 비어 있음), 정답은 null",
+    "answer_deadline": null,
+    "answer_evidence": ""
+  }
+]

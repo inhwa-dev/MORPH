@@ -4,7 +4,7 @@
 
 - DB 구조는 이 앱이 만들지 않습니다. Flyway(`backend/db/migration`, V1~V5)가 만들고, 앱은 엔티티와 DB가 맞는지 검사만 합니다(`ddl-auto: validate`).
 - 공고 데이터는 수집 프로그램이 DB에 넣습니다. 이 앱은 공고를 **읽기만** 합니다.
-- 읽기 결과(조건)는 작업자(`backend/runner`)가 추출 AI를 불러 DB에 넣습니다. 이 앱은 읽기 **요청을 대기열에 넣고**, 결과를 **보여 주기만** 합니다.
+- 읽기 결과(조건)는 실행기(`backend/runner`)가 추출 AI를 불러 DB에 넣습니다. 이 앱은 읽기 **요청을 대기열에 넣고**, 결과를 **보여 주기만** 합니다.
 
 ## 실행 (로컬)
 
@@ -14,7 +14,7 @@
    docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U morph -d morph \
      < capstone-macro-defender-prep-morph-kickoff/backend/service-api/dev/sample_notices.sql
    ```
-   작업자 없이 읽기 결과 화면을 확인하려면 가상 읽기 결과도 넣습니다 (교정 전·후 실행, 가상 교정 지침 1개).
+   실행기 없이 읽기 결과 화면을 확인하려면 가상 읽기 결과도 넣습니다 (교정 전·후 실행, 가상 교정 지침 1개).
    ```sh
    docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U morph -d morph \
      < capstone-macro-defender-prep-morph-kickoff/backend/service-api/dev/sample_runs.sql
@@ -24,6 +24,16 @@
    ```sh
    ./gradlew bootRun        # Windows: gradlew.bat bootRun
    ```
+
+## 테스트
+
+```sh
+./gradlew test        # Windows: gradlew.bat test
+```
+
+- DB가 켜져 있어야 합니다(Flyway V1~V5 적용). 실제 PostgreSQL에 붙어 잠금·JSON·DB 규칙까지 그대로 확인합니다.
+- 테스트마다 자기 데이터를 넣고 끝나면 되돌리므로(rollback) 샘플 데이터가 있든 없든 상관없고, DB에 흔적이 남지 않습니다.
+- `RunAndReviewApiTests`: 읽기 요청·결과 조회·조건 검토 API의 성공·실패 경우 13개
 
 ## 실행 환경 정보 (Docker·배포용)
 
@@ -118,8 +128,9 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 ```
 응답: `{ "extraction_run_id": 11, "notice_version_id": 2, "status": "queued", "requested_at": "...", "already_requested": false }`
 
-- `POST /runs`는 요청을 **대기열에 넣는 데까지**입니다. 실제로 읽는 건 작업자가 대기 중인 실행을 꺼내 추출 AI를 부를 때입니다. 작업자가 없으면 `queued`로 남습니다.
+- `POST /runs`는 요청을 **대기열에 넣는 데까지**입니다. 실제로 읽는 건 실행기가 대기 중인 실행을 꺼내 추출 AI를 부를 때입니다. 실행기가 없으면 `queued`로 남습니다.
 - `task_id`는 지금 `notice_reading` 하나입니다.
+- 실행기가 실행 도중 멈추면 그 실행이 `running`으로 남아 같은 공고 버전의 새 요청이 계속 그 실행을 돌려받습니다. 오래 멈춘 실행을 실패로 정리하는 일은 실행기에서 처리합니다(실행 상태를 바꾸는 주체가 실행기이므로).
 
 읽기 결과 (일부):
 
@@ -145,7 +156,7 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 }
 ```
 
-- 교정 전·후 구분: `run_applied_memories`에 적용 기록이 **없는** 실행 = `before`, **있는** 실행 = `after`. 적용할 지침은 작업자가 실행을 시작할 때 고르고 기록합니다.
+- 교정 전·후 구분: `run_applied_memories`에 적용 기록이 **없는** 실행 = `before`, **있는** 실행 = `after`. 적용할 지침은 실행기가 실행을 시작할 때 고르고 기록합니다.
 - `before`는 끝난 실행(completed·failed·stopped)을 먼저 보여 줍니다. "다시 읽기"로 새 실행이 대기 중이어도 이전 결과가 사라지지 않고, 새 요청은 `latest_run`에 보입니다.
 - 실행이 하나도 없으면 `before`·`after`·`latest_run` 모두 `null`입니다.
 - `evidence.document_id`는 `GET /notices`의 `documents[].document_id`와 같은 규칙입니다(첨부 `att-{첨부 id}`, 본문 `body-{버전 id}`).
@@ -176,6 +187,7 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 - 틀림: `verdict: "wrong"`, `result_status`는 확신하면 `rejected`, 애매하면 `needs_review`. `error_type`·`reason` 필수
 - `correct_value`: 문장이든 객체든 JSON 그대로 저장합니다(조건 종류별 값 모양은 합의 전이라 검사하지 않음).
 - `correct_evidence_attachment_id`: 비우면 본문이 근거. 넣으면 **같은 공고 버전의 첨부**여야 합니다. 쪽 번호(`correct_evidence_page`)는 첨부가 있을 때만.
+- 검토로 바뀌는 건 조건의 `status`뿐입니다. 값·근거·확인 필요 이유(`review_reason`)는 AI 결과라 그대로 둡니다(사람의 이유는 검토 기록의 `reason`에 남음). 단, `needs_review`인데 AI가 남긴 이유가 없으면 검토 이유로 채웁니다(DB 규칙).
 - 검토 기록은 지우지 않고 쌓입니다. 같은 조건을 다시 검토하면 새 줄이 생기고, 조건의 `status`는 마지막 검토를 따릅니다.
 - 검토한 사람(`reviewer_user_id`)은 로그인이 생기면 서버가 채웁니다. 지금은 비어 있습니다.
 
@@ -196,7 +208,7 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 
 ## 아직 없는 것
 
-- 작업자(`backend/runner`): 대기 중인 실행을 꺼내 추출 AI를 부르고 결과를 저장하는 프로그램. 별도 PR로 올립니다
+- 실행기(`backend/runner`): 대기 중인 실행을 꺼내 추출 AI를 부르고 결과를 저장하는 프로그램. 별도 PR로 올립니다
 - 공고 버전 이력(`/notices/{id}/versions`), 수집 현황(`/sources`, `/crawl-runs`, `/crawl-failures`), 성능 평가(`/evaluations/latest`, 평가 테이블은 V6 필요)
 - 사용자 인증·권한: 지금은 로컬 개발용으로 누구나 호출할 수 있습니다
 - 의미 검색(임베딩), 저장된 요청 알림

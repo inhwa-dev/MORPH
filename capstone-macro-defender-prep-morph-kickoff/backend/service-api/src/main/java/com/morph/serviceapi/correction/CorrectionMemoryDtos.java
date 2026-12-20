@@ -27,17 +27,17 @@ public final class CorrectionMemoryDtos {
      * 최종 검사는 DB CHECK·외래키가 한다 (수집 프로그램 등 API를 안 거치는 쪽도 있으므로).
      */
     public record CreateRequest(
-            @NotBlank String memoryKey,
-            @NotNull @Min(1) Integer version,
+            @NotBlank(message = "필수입니다") String memoryKey,
+            @NotNull(message = "필수입니다") @Min(value = 1, message = "1 이상이어야 합니다") Integer version,
             @Pattern(regexp = "candidate|verified|needs_review|rejected|retired",
                     message = "candidate, verified, needs_review, rejected, retired 중 하나여야 합니다")
             String status,
-            @NotBlank
+            @NotBlank(message = "필수입니다")
             @Pattern(regexp = "[A-Z][A-Z0-9_]*", message = "대문자·숫자·밑줄만 쓸 수 있습니다 (예: DEADLINE_TIME_MISMATCH)")
             String errorType,
             String field,
             String appliesWhen,
-            @NotBlank String instruction,
+            @NotBlank(message = "필수입니다") String instruction,
             Map<String, Object> scope,
             Map<String, Object> validation,
             Long sourceReviewId,

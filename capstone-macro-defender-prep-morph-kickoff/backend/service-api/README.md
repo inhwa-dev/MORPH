@@ -1,9 +1,10 @@
 # service-api (서비스 백엔드)
 
-공고 조회와 교정 지침 저장·조회를 제공하는 API 서버입니다. Spring Boot 4.2, Java 21, Gradle을 씁니다.
+공고 조회, 읽기 요청·결과 조회, 조건 검토 저장, 교정 지침 저장·조회를 제공하는 API 서버입니다. Spring Boot 4.2, Java 21, Gradle을 씁니다.
 
 - DB 구조는 이 앱이 만들지 않습니다. Flyway(`backend/db/migration`, V1~V5)가 만들고, 앱은 엔티티와 DB가 맞는지 검사만 합니다(`ddl-auto: validate`).
 - 공고 데이터는 수집 프로그램이 DB에 넣습니다. 이 앱은 공고를 **읽기만** 합니다.
+- 읽기 결과(조건)는 작업자(`backend/runner`)가 추출 AI를 불러 DB에 넣습니다. 이 앱은 읽기 **요청을 대기열에 넣고**, 결과를 **보여 주기만** 합니다.
 
 ## 실행 (로컬)
 
@@ -13,6 +14,12 @@
    docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U morph -d morph \
      < capstone-macro-defender-prep-morph-kickoff/backend/service-api/dev/sample_notices.sql
    ```
+   작업자 없이 읽기 결과 화면을 확인하려면 가상 읽기 결과도 넣습니다 (교정 전·후 실행, 가상 교정 지침 1개).
+   ```sh
+   docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U morph -d morph \
+     < capstone-macro-defender-prep-morph-kickoff/backend/service-api/dev/sample_runs.sql
+   ```
+   둘 다 다시 넣어도 데이터가 두 번 생기지 않습니다. `sample_runs.sql`은 `sample_notices.sql` 다음에 넣습니다.
 3. 이 폴더에서 실행합니다. `Started ServiceApiApplication`이 나오면 `http://localhost:8080`에서 동작합니다.
    ```sh
    ./gradlew bootRun        # Windows: gradlew.bat bootRun
@@ -97,6 +104,81 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 - `scope`: 생략하면 `{}`(범위 제한 없음)
 - `source_review_id`, `ai_call_id`: 실제로 있는 번호만 넣을 수 있습니다.
 
+### 읽기 요청·결과 (V4 `extraction_runs`·`extraction_conditions`, V5 `run_applied_memories`)
+
+| 메서드 | 주소 | 설명 |
+| --- | --- | --- |
+| POST | `/runs` | 읽기 요청을 대기열에 넣음 → 201. 같은 공고 버전이 이미 대기·실행 중이면 그 실행을 돌려줌 → 200 |
+| GET | `/notices/{notice_id}/runs/latest` | 공고 최신 버전의 교정 전(`before`)·교정 후(`after`) 읽기 결과 |
+
+읽기 요청:
+
+```json
+{ "task_id": "notice_reading", "notice_version_id": 2 }
+```
+응답: `{ "extraction_run_id": 11, "notice_version_id": 2, "status": "queued", "requested_at": "...", "already_requested": false }`
+
+- `POST /runs`는 요청을 **대기열에 넣는 데까지**입니다. 실제로 읽는 건 작업자가 대기 중인 실행을 꺼내 추출 AI를 부를 때입니다. 작업자가 없으면 `queued`로 남습니다.
+- `task_id`는 지금 `notice_reading` 하나입니다.
+
+읽기 결과 (일부):
+
+```json
+{
+  "notice_id": 2, "notice_version_id": 2,
+  "before": {
+    "extraction_run_id": 9, "status": "completed", "summary": "...",
+    "error_message": null, "requested_at": "...", "started_at": "...", "finished_at": "...",
+    "applied_memory_ids": [],
+    "conditions": [
+      {
+        "condition_id": 27, "type": "period", "label": "신청 기간",
+        "value": { "start": "2026-11-17 10:00", "end": "2026-11-28 23:59" },
+        "base_date": null,
+        "evidence": { "document_id": "body-2", "page": null, "quote": "2026. 11. 17.(월) 10:00 ~ 2026. 11. 28.(금) 18:00" },
+        "status": "candidate", "review_reason": null
+      }
+    ]
+  },
+  "after": { "extraction_run_id": 10, "applied_memory_ids": [3], "conditions": [ "..." ] },
+  "latest_run": { "extraction_run_id": 10, "status": "completed", "requested_at": "..." }
+}
+```
+
+- 교정 전·후 구분: `run_applied_memories`에 적용 기록이 **없는** 실행 = `before`, **있는** 실행 = `after`. 적용할 지침은 작업자가 실행을 시작할 때 고르고 기록합니다.
+- `before`는 끝난 실행(completed·failed·stopped)을 먼저 보여 줍니다. "다시 읽기"로 새 실행이 대기 중이어도 이전 결과가 사라지지 않고, 새 요청은 `latest_run`에 보입니다.
+- 실행이 하나도 없으면 `before`·`after`·`latest_run` 모두 `null`입니다.
+- `evidence.document_id`는 `GET /notices`의 `documents[].document_id`와 같은 규칙입니다(첨부 `att-{첨부 id}`, 본문 `body-{버전 id}`).
+- `value`는 조건 종류마다 모양이 달라 DB의 JSON을 그대로 내보냅니다.
+
+### 조건 검토 (V4 `condition_reviews`)
+
+| 메서드 | 주소 | 설명 |
+| --- | --- | --- |
+| POST | `/reviews` | 조건 검토 한 건 저장 → 201. 같은 트랜잭션에서 조건의 `status`를 검토 결과로 바꿈 |
+
+```json
+{
+  "extraction_condition_id": 27,
+  "verdict": "wrong",
+  "result_status": "rejected",
+  "error_type": "DEADLINE_TIME_MISMATCH",
+  "correct_value": "2026-11-28 18:00",
+  "correct_evidence_attachment_id": null,
+  "correct_evidence_page": null,
+  "correct_evidence_quote": "2026. 11. 17.(월) 10:00 ~ 2026. 11. 28.(금) 18:00",
+  "reason": "마감 시각을 23:59로 잘못 읽음"
+}
+```
+응답: `{ "review_id": 1, "extraction_condition_id": 27, "condition_status": "rejected", "reviewed_at": "..." }`
+
+- 맞음: `verdict: "correct"`, `result_status: "verified"`, `error_type`은 비움
+- 틀림: `verdict: "wrong"`, `result_status`는 확신하면 `rejected`, 애매하면 `needs_review`. `error_type`·`reason` 필수
+- `correct_value`: 문장이든 객체든 JSON 그대로 저장합니다(조건 종류별 값 모양은 합의 전이라 검사하지 않음).
+- `correct_evidence_attachment_id`: 비우면 본문이 근거. 넣으면 **같은 공고 버전의 첨부**여야 합니다. 쪽 번호(`correct_evidence_page`)는 첨부가 있을 때만.
+- 검토 기록은 지우지 않고 쌓입니다. 같은 조건을 다시 검토하면 새 줄이 생기고, 조건의 `status`는 마지막 검토를 따릅니다.
+- 검토한 사람(`reviewer_user_id`)은 로그인이 생기면 서버가 채웁니다. 지금은 비어 있습니다.
+
 ### 오류 응답 (공통)
 
 ```json
@@ -107,12 +189,14 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 | --- | --- | --- |
 | 400 | `VALIDATION_FAILED` | 필수 칸 누락, 형식 오류 (예: 소문자 오류 유형) |
 | 400 | `INVALID_JSON` / `INVALID_PARAMETER` | JSON 문법 오류, 주소 값 타입 오류 |
+| 400 | `INVALID_REQUEST` | 칸끼리 맞지 않음 (예: 틀림인데 이유 없음, 다른 공고 버전의 첨부를 근거로 지정) |
 | 400 | `CHECK_VIOLATION` / `REFERENCE_NOT_FOUND` / `REQUIRED_VALUE_MISSING` | DB 규칙 위반 (`details`에 제약 이름) |
-| 404 | `NOT_FOUND` | 없는 공고·지침 |
+| 404 | `NOT_FOUND` | 없는 공고·공고 버전·조건·지침 |
 | 409 | `DUPLICATE` | 같은 `memory_key` + `version`이 이미 있음 |
 
 ## 아직 없는 것
 
-- 읽기 실행·조건 조회(`/notices/{id}/runs/latest`), 읽기 요청(`/runs`), 검토 저장(`/reviews`): 프론트 화면 초안에 있는 나머지 API
+- 작업자(`backend/runner`): 대기 중인 실행을 꺼내 추출 AI를 부르고 결과를 저장하는 프로그램. 별도 PR로 올립니다
+- 공고 버전 이력(`/notices/{id}/versions`), 수집 현황(`/sources`, `/crawl-runs`, `/crawl-failures`), 성능 평가(`/evaluations/latest`, 평가 테이블은 V6 필요)
 - 사용자 인증·권한: 지금은 로컬 개발용으로 누구나 호출할 수 있습니다
 - 의미 검색(임베딩), 저장된 요청 알림

@@ -32,9 +32,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
         List<String> details = e.getBindingResult().getFieldErrors().stream()
-                .map(err -> err.getField() + ": " + err.getDefaultMessage())
+                .map(err -> toSnakeCase(err.getField()) + ": " + err.getDefaultMessage())
                 .toList();
         return ResponseEntity.badRequest().body(new ErrorResponse("VALIDATION_FAILED", "입력값이 올바르지 않습니다", details));
+    }
+
+    // 자바 칸 이름(noticeVersionId)을 API 칸 이름(notice_version_id)으로 바꿔 오류에 보여 준다
+    private static String toSnakeCase(String field) {
+        return field.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
     }
 
     // JSON 문법 오류, 타입이 안 맞는 값 (예: version에 글자)
@@ -47,6 +52,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         return ResponseEntity.badRequest().body(new ErrorResponse("INVALID_PARAMETER", e.getName() + " 값이 올바르지 않습니다", List.of()));
+    }
+
+    // 여러 칸을 함께 봐야 하는 검사 실패 (예: 맞음인데 오류 유형이 있음, 다른 공고의 첨부를 근거로 지정)
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ErrorResponse> handleBadRequest(BadRequestException e) {
+        return ResponseEntity.badRequest().body(new ErrorResponse("INVALID_REQUEST", e.getMessage(), e.getDetails()));
     }
 
     @ExceptionHandler(NotFoundException.class)

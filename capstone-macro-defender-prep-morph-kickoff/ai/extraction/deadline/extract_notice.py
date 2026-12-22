@@ -41,11 +41,14 @@ def call_llm(system, user):
     client = anthropic.Anthropic()               # ANTHROPIC_API_KEY 환경변수를 읽는다
     message = client.messages.create(
         model=MODEL,
-        max_tokens=500,
+        max_tokens=2048,
         system=system,
         messages=[{"role": "user", "content": user}],
     )
-    return message.content[0].text
+    return "".join(
+        block.text for block in message.content
+        if block.type == "text"
+    )
 
 
 def parse_json(text):

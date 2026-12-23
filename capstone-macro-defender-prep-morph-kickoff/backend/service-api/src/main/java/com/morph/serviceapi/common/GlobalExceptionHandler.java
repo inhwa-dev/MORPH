@@ -65,6 +65,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("NOT_FOUND", e.getMessage(), List.of()));
     }
 
+    // 지금 상태에서는 할 수 없는 요청 (예: 폐기된 지침을 다시 검증됨으로)
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ErrorResponse> handleConflict(ConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse("CONFLICT", e.getMessage(), List.of()));
+    }
+
     /**
      * DB 제약 위반. PostgreSQL 오류 코드(SQLState)로 종류를 나눈다.
      *   23505 중복(UNIQUE)          → 409 Conflict

@@ -131,7 +131,10 @@ HTML·CSS·JS만 씁니다. 설치·빌드는 없습니다. (`mock-site/`는 수
 ```
 - 맞음: `verdict: "correct"`, `result_status: "verified"`, 나머지 `null`
 - 틀림: `result_status`는 확신하면 `rejected`, 애매하면 `needs_review`. `error_type`·`reason` 필수
-- `correct_value`는 지금 사람이 입력한 문장 그대로(JSON 문자열)입니다. 조건 종류별 값 모양으로 받을지는 합의가 필요합니다.
+- `correct_value`
+  - 신청 기간(`period`): 날짜·시각을 골라서 교정 코드 형식으로 보냅니다. `{"end": "2026-03-13 16:00"}`, 공고에 시각이 없으면 `{"end": "2026-03-13"}`. 날짜를 비우면 `null`
+  - 나머지 조건: 사람이 입력한 문장 그대로(JSON 문자열)
+- 오류 유형에 마감일 오류 두 개를 추가했습니다(교정 코드 이름 그대로): `DEADLINE_DATE_MISMATCH`(마감 날짜 오류), `DEADLINE_TIME_MISMATCH`(마감 시각 오류). 고른 마감일이 AI 값과 날짜가 다르면 날짜 오류, 시각만 다르면 시각 오류가 미리 선택됩니다.
 - 응답: `{ "review_id": 1 }`. 저장 후 서버가 조건의 `status`를 `result_status`로 바꿉니다(V4 주석).
 
 **`GET /notices/{notice_id}/versions`** — 그 공고의 모든 버전(오래된 순). 칸: `notice_version_id`, `version_no`, `title`, `body_text`, `posted_raw`, `collected_at`
@@ -186,6 +189,8 @@ HTML·CSS·JS만 씁니다. 설치·빌드는 없습니다. (`mock-site/`는 수
 - 수정 이력: 줄 단위 + 단어 단위 비교, 빈 줄 변화는 개수에서 제외
 - 단축키: 이동·검토·원문 이동, 오류 수정 창이 열려 있거나 입력 중일 때는 꺼짐, 한글 입력 상태(IME) 키 이벤트로도 동작
 - 원문 드래그: 각주 번호는 빼고 문장만, 첨부에서 고르면 첨부 번호 자동 입력
-- 접근성 자동 검사(axe-core, WCAG 2 A·AA + best-practice): 모든 화면 위반 0건, PC·모바일(390px) 화면 확인
+- 접근성 자동 검사(axe-core, WCAG 2 A·AA + best-practice): 라이트·다크 모드 모든 화면 위반 0건, PC·모바일(390px) 화면 확인
+- 신청 기간 검토: 날짜·시각 → `{"end": "YYYY-MM-DD HH:MM"}`, 날짜만 → `{"end": "YYYY-MM-DD"}`, 시각만 넣으면 저장 막힘. 실행기가 저장하는 `{"end": ...}`(시작일 없음) 값도 "11월 28일 18:00까지"로 표시
+- 다크 모드: 오른쪽 위 해/달 버튼으로 전환, 고른 값은 다음에 열어도 유지. 고른 적 없으면 기기 설정(라이트/다크)을 따라감. 처음 열 때 흰 화면이 번쩍이지 않음
 - 공고 120건 가짜 서버: 첫 공고 즉시 표시, 읽기 결과 동시 요청 최대 8, 목록 창 검색·상태 거르기
 - API 연결 실패 시 `다시 시도`로 보던 화면 그대로 다시 불러오기

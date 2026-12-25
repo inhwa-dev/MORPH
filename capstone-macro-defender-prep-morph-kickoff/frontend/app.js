@@ -484,7 +484,8 @@ const MEMORY_STATUS_LABEL = { ...STATUS_LABEL, candidate: "후보", verified: "�
 const ERROR_LABEL = {
   MISSING_BASE_DATE: "기준일 누락", WRONG_TABLE_VALUE: "표 값 오류",
   MISSING_EXCEPTION: "예외 조건 누락", EVIDENCE_MISMATCH: "근거 불일치",
-  MISSING_BODY: "본문 누락", MISSING_ATTACHMENT: "첨부 누락", UNKNOWN: "기타",
+  MISSING_BODY: "본문 누락", MISSING_ATTACHMENT: "첨부 누락",
+  DEADLINE_DATE_MISMATCH: "마감 날짜 오류", DEADLINE_TIME_MISMATCH: "마감 시각 오류", UNKNOWN: "기타",
 };
 const BASE_DATE_LABEL = { notice_date: "공고일 기준", apply_date: "신청일 기준" };
 const CONDITION_NAME = { age: "나이", income: "소득", period: "기간", benefit: "지원 내용", residence: "거주지" };
@@ -934,6 +935,18 @@ function openReview(c, run, num, notice = state.current, opts = {}) {
   form.reset();
   form.correct_quote.value = opts.quote ?? (c.evidence.quote || "");
   if (c.type === "age" && !c.base_date) form.error_type.value = "MISSING_BASE_DATE";
+  // 신청 기간은 교정 코드가 읽을 수 있게 날짜·시각을 골라서 받는다. 처음엔 AI가 읽은 마감일을 채워 둔다
+  const isPeriod = c.type === "period";
+  $("#cv-text").hidden = isPeriod;
+  form.correct_value.disabled = isPeriod;
+  $("#cv-deadline").hidden = !isPeriod;
+  form.deadline_date.disabled = form.deadline_time.disabled = !isPeriod;
+  form.error_type.dataset.touched = "";
+  if (isPeriod) {
+    const ai = splitDeadline(c.value?.end);
+    form.deadline_date.value = ai.date;
+    form.deadline_time.value = ai.time;
+  }
   $("#review-target").textContent = `${notice === state.current ? `${num}. ` : `${notice.title} · `}${c.label || c.type} — AI 결과: ${fmtValue(c)}`;
   $("#review-dialog").showModal();
 }
@@ -985,7 +998,7 @@ async function submitReview(formData) {
     verdict: "wrong",
     result_status: unsure ? "needs_review" : "rejected",
     error_type: formData.get("error_type"),
-    correct_value: formData.get("correct_value") || null,
+    correct_value: c.type === "period" ? deadlineValue(formData) : formData.get("correct_value") || null,
     correct_evidence_attachment_id: attId,
     correct_evidence_page: attId && sameDoc ? c.evidence.page ?? null : null,
     correct_evidence_quote: formData.get("correct_quote") || null,
@@ -1009,6 +1022,36 @@ async function quickVerify(c, run, notice = state.current) {
   };
   const saved = await saveReview(notice, c, run, payload);
   toast(saved ? "맞음 저장됨" : "맞음 기록됨 (서버 저장 API 준비 전)");
+}
+
+// 마감일 값("2026-03-13 16:00" 또는 "2026-03-13")을 날짜·시각 칸으로 나눈다
+function splitDeadline(v) {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(typeof v === "string" ? v : "");
+  return { date: m ? m[1] : "", time: m && m[2] ? m[2] : "" };
+}
+// 교정 코드 형식: {"end": "YYYY-MM-DD HH:MM"}, 시각이 없으면 {"end": "YYYY-MM-DD"}. 날짜를 비우면 값 없음
+function deadlineValue(formData) {
+  const date = formData.get("deadline_date");
+  if (!date) return null;
+  const time = formData.get("deadline_time");
+  return { end: time ? `${date} ${time}` : date };
+}
+// 고른 마감일이 AI 값과 날짜가 다르면 '마감 날짜 오류', 시각만 다르면 '마감 시각 오류'를 미리 골라 둔다 (직접 바꿨으면 건드리지 않음)
+function setupDeadlineFields() {
+  const form = $("#review-form");
+  form.error_type.addEventListener("change", () => { form.error_type.dataset.touched = "1"; });
+  const check = () => {
+    const date = form.deadline_date.value;
+    const time = form.deadline_time.value;
+    form.deadline_date.setCustomValidity(time && !date ? "시각을 넣으려면 날짜도 골라 주세요" : "");
+    const c = state.reviewTarget?.c;
+    if (!c || c.type !== "period" || form.error_type.dataset.touched || !date) return;
+    const ai = splitDeadline(c.value?.end);
+    if (date !== ai.date) form.error_type.value = "DEADLINE_DATE_MISMATCH";
+    else if (time !== ai.time) form.error_type.value = "DEADLINE_TIME_MISMATCH";
+  };
+  form.deadline_date.addEventListener("input", check);
+  form.deadline_time.addEventListener("input", check);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1260,7 +1303,7 @@ function reviewExportRows() {
     verdict: p.verdict,
     result_status: p.result_status,
     error_type: p.error_type || "",
-    correct_value: p.correct_value || "",
+    correct_value: p.correct_value == null ? "" : typeof p.correct_value === "string" ? p.correct_value : JSON.stringify(p.correct_value),
     correct_evidence_attachment_id: p.correct_evidence_attachment_id ?? "",
     correct_evidence_page: p.correct_evidence_page ?? "",
     correct_evidence_quote: p.correct_evidence_quote || "",
@@ -1802,6 +1845,12 @@ function el(tag, attrs = {}, children = []) {
 function linkBtn(text, cls, onClick) { const b = el("button", { class: `link-btn ${cls}`, type: "button" }, text); b.onclick = onClick; return b; }
 function escapeHtml(s) { return s.replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
+// 신청 기간의 날짜 하나: "2026-11-28 18:00" → 11월 28일 18:00, "2026-11-28" → 11월 28일
+function fmtPoint(v) {
+  const { date, time } = splitDeadline(v);
+  if (!date) return v ? String(v) : "-";
+  return time ? `${fmtDay(date)} ${time}` : fmtDay(date);
+}
 // 날짜만 있는 값("2026-11-03")은 시간대 영향 없이 그대로 읽는다
 function fmtDay(v) {
   if (!v) return "-";
@@ -1828,7 +1877,7 @@ function fmtValue(c) {
   try {
     switch (c.type) {
       case "age": return `만 ${v.min}~${v.max}세`;
-      case "period": return `${fmtDay(v.start)} ~ ${fmtDay(v.end)}`;
+      case "period": return v.start ? `${fmtPoint(v.start)} ~ ${fmtPoint(v.end)}` : `${fmtPoint(v.end)}까지`;
       case "income": return [`청년가구 ${v.youth_household}`, `원가구 ${v.origin_household}`, v.exclude && `${v.exclude} 제외`].filter(Boolean).join(", ");
       case "benefit":
         if (v.monthly) return `월 ${won(v.monthly)}, 최장 ${v.months}개월`;
@@ -1929,6 +1978,28 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  // 다크 모드: 버튼으로 바꾸고 고른 값을 기억한다. 고른 적 없으면 기기 설정이 바뀔 때 따라간다
+  const themeBtn = $("#theme-btn");
+  const paintThemeBtn = () => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    themeBtn.setAttribute("aria-label", dark ? "라이트 모드로 바꾸기" : "다크 모드로 바꾸기");
+    themeBtn.setAttribute("aria-pressed", String(dark));
+  };
+  themeBtn.onclick = () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("morph-theme", next); } catch (e) {}
+    paintThemeBtn();
+  };
+  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", (e) => {
+    let saved = null;
+    try { saved = localStorage.getItem("morph-theme"); } catch (err) {}
+    if (saved) return;
+    document.documentElement.dataset.theme = e.matches ? "dark" : "light";
+    paintThemeBtn();
+  });
+  paintThemeBtn();
+
   // 사용 안내: 처음 온 사람에게만 작은 버튼을 보여 주고, ? 버튼·? 키로 언제든 연다
   const openHelp = () => {
     $("#help-dialog").showModal();
@@ -1965,6 +2036,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupTooltip();
   setupShortcuts();
   setupQuotePicker();
+  setupDeadlineFields();
   $("#review-dialog").addEventListener("close", (e) => {
     if (e.target.returnValue === "submit") submitReview(new FormData($("#review-form")));
   });

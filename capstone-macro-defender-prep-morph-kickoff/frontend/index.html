@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MORPH · 공고 읽기와 오류 검토</title>
   <link rel="stylesheet" href="style.css" />
+  <script>
+    // 화면을 그리기 전에 테마를 정해서 흰 화면이 번쩍이지 않게 한다. 고른 적 없으면 기기 설정을 따른다
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("morph-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
 </head>
 <body>
   <header class="header">
@@ -24,6 +33,10 @@
         <input id="notice-search" type="search" placeholder="공고 제목, 기관, 본문 검색" aria-label="공고 검색" autocomplete="off" />
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       </form>
+      <button id="theme-btn" type="button" class="help-btn theme-btn" aria-label="다크 모드로 바꾸기" title="화면 밝기 바꾸기">
+        <svg class="i-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="i-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
       <button id="help-btn" type="button" class="help-btn" aria-label="사용 안내" title="사용 안내 (?)">?</button>
     </div>
     <nav id="notice-nav" aria-label="공고 목록">
@@ -157,15 +170,26 @@
           <option value="WRONG_TABLE_VALUE">표 값 오류</option>
           <option value="MISSING_EXCEPTION">예외 조건 누락</option>
           <option value="EVIDENCE_MISMATCH">근거 불일치</option>
+          <option value="DEADLINE_DATE_MISMATCH">마감 날짜 오류</option>
+          <option value="DEADLINE_TIME_MISMATCH">마감 시각 오류</option>
           <option value="MISSING_BODY">본문 누락</option>
           <option value="MISSING_ATTACHMENT">첨부 누락</option>
           <option value="UNKNOWN">기타</option>
         </select>
       </label>
 
-      <label>올바른 값
+      <label id="cv-text">올바른 값
         <input name="correct_value" placeholder="예: 공고일 기준 만 19~34세" />
       </label>
+
+      <fieldset id="cv-deadline" class="cv-deadline" hidden>
+        <legend>올바른 마감일</legend>
+        <div class="cv-row">
+          <label>날짜 <input type="date" name="deadline_date" /></label>
+          <label>시각 <input type="time" name="deadline_time" /></label>
+        </div>
+        <p class="cv-hint">공고에 시각이 없으면 시각은 비워 두세요.</p>
+      </fieldset>
 
       <label>올바른 근거 문장
         <textarea name="correct_quote" rows="2" placeholder="원문 문장"></textarea>

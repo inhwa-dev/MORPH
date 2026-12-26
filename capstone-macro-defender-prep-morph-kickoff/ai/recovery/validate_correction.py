@@ -2,13 +2,8 @@
 import argparse
 import json
 
-from deadline_rules import classify_deadline_error, normalize_deadline
+from deadline_rules import classify_review_error, normalize_deadline, quote_in as _quote_in
 from generate_correction import INSTRUCTIONS, build_candidate, demo_input
-
-
-def _quote_in(text, quote):
-    return (isinstance(quote, str) and bool(quote.strip())
-            and " ".join(quote.split()) in " ".join(text.split()))
 
 
 def _check_answer(value, source, expected, gold_quote):
@@ -100,7 +95,8 @@ def validate_candidate(candidate, cases, *, extract, simulated=True):
         gold = case["answer_evidence"]
         try:
             # 지침만 달리하고 원문은 동일하게 사용한다. 정답이나 검토 내용은 전달하지 않는다.
-            before = _check_answer(extract(text, None), text, expected, gold)
+            original = extract(text, None)
+            before = _check_answer(original, text, expected, gold)
             after = _check_answer(extract(text, candidate["instruction"]), text, expected, gold)
         except Exception as exc:
             # API 예외 원문에는 민감한 정보가 포함될 수 있다.
@@ -108,7 +104,8 @@ def validate_candidate(candidate, cases, *, extract, simulated=True):
         report["checked_case_ids"].append(key)
         _, date_ok, quote_ok = before
         _, new_date_ok, new_quote_ok = after
-        error = classify_deadline_error(expected, before[0])
+        error = classify_review_error(expected, before[0], source=text,
+                                      required_quote=gold, evidence=original.get("evidence"))
         if (date_ok and not new_date_ok) or (date_ok and quote_ok and not new_quote_ok):
             group = "regressions"
         elif not (new_date_ok and new_quote_ok):

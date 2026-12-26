@@ -38,3 +38,21 @@ def classify_deadline_error(expected, extracted):
     if len(extracted) == 10:
         return "DEADLINE_TIME_MISSING"
     return "DEADLINE_TIME_MISMATCH"
+
+
+def quote_in(text, quote):
+    """원문 대조에서는 공백 차이만 허용한다."""
+    return (isinstance(text, str) and isinstance(quote, str) and bool(quote.strip())
+            and " ".join(quote.split()) in " ".join(text.split()))
+
+
+def classify_review_error(expected, actual, *, source, required_quote, evidence):
+    """검토로 확정된 값만 비교한다. null 자체는 오류도 근거 누락도 아니다."""
+    expected = normalize_deadline(expected)
+    actual = normalize_deadline(actual)
+    if expected != actual:
+        return classify_deadline_error(expected, actual)
+    missing = evidence is None or (isinstance(evidence, str) and not evidence.strip())
+    if missing and quote_in(source, required_quote):
+        return "EVIDENCE_MISSING"
+    return None

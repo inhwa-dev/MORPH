@@ -4,11 +4,17 @@ import json
 import sys
 from pathlib import Path
 
-from deadline_rules import classify_deadline_error, normalize_deadline
+from deadline_rules import classify_review_error, normalize_deadline
 
 
 # 개별 공고의 정답, 검토자가 쓴 자유 문장 등은 다른 공고의 지침으로 복사하지 않는다.
 INSTRUCTIONS = {
+    "EVIDENCE_MISSING": (
+        "마감일이 명시되면 이를 뒷받침하는 신청 마감 문구를 원문 그대로 evidence에 인용한다. "
+        "신청 마감이 예산 소진·정원 충원 조건이거나 미정·취소 상태로 새 마감일이 없으면 "
+        "application_deadline은 null로 두되, 그 이유가 명시된 문장도 그대로 evidence에 인용한다. "
+        "다른 일정의 날짜를 대신 쓰지 않는다. 뒷받침하는 문구가 전혀 없으면 빈 문자열을 반환한다."
+    ),
     "DEADLINE_DATE_MISMATCH": (
         "신청·접수 종료일을 공고일, 접수 시작일, 발표일과 구분한다. "
         "변경 공고라면 변경 전이 아닌 변경 후의 신청 마감 날짜를 인용한다."
@@ -28,7 +34,7 @@ INSTRUCTIONS = {
 }
 
 
-def build_candidate(review, condition, *, review_id, source_id, version):
+def build_candidate(review, condition, *, review_id, source_id, version, source_text=None):
     """저장된 검토와 검토 당시 조건을 받는다. 반환값은 POST 본문 또는 None."""
     if not isinstance(review, dict) or not isinstance(condition, dict):
         raise ValueError("review와 condition은 객체여야 합니다.")
@@ -46,7 +52,23 @@ def build_candidate(review, condition, *, review_id, source_id, version):
         raise ValueError("추출값 누락과 명시적인 null은 다릅니다.")
     expected = normalize_deadline(review.get("correct_value"))
     actual = normalize_deadline(condition["value"])
-    error = classify_deadline_error(expected, actual)
+    evidence = condition.get("evidence")
+    if isinstance(evidence, dict):
+        if "quote" not in evidence:
+            return None
+        evidence = evidence["quote"]
+    # 정답을 명시적으로 검토하고, 서버가 준 원문에서 인용을 확인한 경우만 학습한다.
+    evidence_review = review.get("error_type") == "EVIDENCE_MISSING"
+    if evidence_review:
+        if "correct_value" not in review or "evidence" not in condition:
+            return None
+        if ((expected is None and review["correct_value"] is not None)
+                or (actual is None and condition["value"] is not None)):
+            return None
+    error = classify_review_error(
+        expected, actual, source=source_text, evidence=evidence,
+        required_quote=review.get("correct_evidence_quote") if evidence_review else None,
+    )
     if error is None:
         return None
     if review.get("error_type") != error:

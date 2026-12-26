@@ -1,0 +1,110 @@
+[
+  {
+    "id": "D01",
+    "title": "청년 공방 입주자 모집 기간 연장",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "변경 공고",
+    "answer_deadline": "2027-03-12 16:30",
+    "answer_evidence": "온라인 신청은 2027. 3. 12. 16:30까지 받습니다."
+  },
+  {
+    "id": "D02",
+    "title": "마을기록단 접수 일정 정정",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "변경 공고",
+    "answer_deadline": "2027-04-22",
+    "answer_evidence": "최종 접수일은 2027년 4월 22일입니다."
+  },
+  {
+    "id": "D03",
+    "title": "동네 가게 홍보물 제작 지원",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "기간 구분",
+    "answer_deadline": "2027-05-14",
+    "answer_evidence": "신청서 접수: 2027. 5. 4. ~ 5. 14."
+  },
+  {
+    "id": "D04",
+    "title": "여름 데이터 교실 수강생 모집",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "기간 구분",
+    "answer_deadline": "2027-06-09 15:00",
+    "answer_evidence": "수강 신청 | 2027. 6. 2. 09:00 ~ 6. 9. 15:00"
+  },
+  {
+    "id": "D05",
+    "title": "지역 교류 프로그램 참가 신청",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "날짜만 명시",
+    "answer_deadline": "2027-07-07",
+    "answer_evidence": "신청서 제출은 2027년 7월 7일까지입니다."
+  },
+  {
+    "id": "D06",
+    "title": "창작 장비 대여 신청 안내",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "날짜만 명시",
+    "answer_deadline": "2027-08-19",
+    "answer_evidence": "신청 기간: 2027-08-06 ~ 2027-08-19"
+  },
+  {
+    "id": "D07",
+    "title": "청년 프로젝트 기획단 지원",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "시작 시각 구분",
+    "answer_deadline": "2027-09-17",
+    "answer_evidence": "접수 마지막 날은 2027년 9월 17일입니다."
+  },
+  {
+    "id": "D08",
+    "title": "가을 전시 해설사 신청",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "시작 시각 구분",
+    "answer_deadline": "2027-10-14 16:00",
+    "answer_evidence": "마감 | 2027. 10. 14. | 오후 4시"
+  },
+  {
+    "id": "D09",
+    "title": "사진전 일반 참가자 모집",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "대상별 마감",
+    "answer_deadline": "2027-11-10 17:00",
+    "answer_evidence": "일반 참가자 원서 접수: 2027. 11. 1. ~ 11. 10. 17:00까지"
+  },
+  {
+    "id": "D10",
+    "title": "겨울 독서모임 추가 모집",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "대상별 마감",
+    "answer_deadline": "2027-12-15 12:30",
+    "answer_evidence": "토론반 추가 접수 마감: 2027. 12. 15. 낮 12시 30분"
+  },
+  {
+    "id": "D11",
+    "title": "도서 교환권 추가 신청 안내",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "확정 마감일 없음",
+    "answer_deadline": null,
+    "answer_evidence": "접수는 2027년 1월 11일 10시부터 예산이 소진될 때까지입니다."
+  },
+  {
+    "id": "D12",
+    "title": "로컬 창업 실습실 이용자 모집 예고",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "확정 마감일 없음",
+    "answer_deadline": null,
+    "answer_evidence": "신청 일정은 확정되지 않았으며 별도 공고로 안내합니다."
+  }
+]

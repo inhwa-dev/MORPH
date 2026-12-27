@@ -1,7 +1,124 @@
-# 공고 수집과 원문 관리
+# 공고 수집과 원문 관리 (`backend/collector`)
 
-역할 2가 서울 청년 지원사업 공고의 본문·첨부를 수집하고 출처, 원문 링크, 수집 시각, 문서 버전을 저장합니다. 원문과 AI가 읽기 좋게 정리한 자료를 연결해 근거를 다시 확인할 수 있게 합니다.
+공공기관 공고의 원문(HTML 본문·첨부파일·출처·게시일·수집 시각·버전)을 수집해 PostgreSQL V2 테이블에 직접 저장하는 공통 공고 수집기입니다.
 
-첫 작업은 공개 공고 2개와 첨부를 확보하고 `source_id`, `notice_id`, `notice_version_id`, `document_id`를 붙여 역할 3·5에 공유하는 것입니다. 첨부 접근 실패와 텍스트 추출 실패를 서로 다른 단계의 오류로 기록합니다. 처음에는 HTML 본문과 텍스트 PDF로 시작하고 형식을 확장합니다.
+## 구조 개요 (공통 수집 엔진 + 사이트별 어댑터)
 
-수집 대상과 요청 방식은 게시처의 공개 범위와 이용 조건에 맞춰 확인합니다. 화면에 원문 링크와 확인 시점을 전달합니다.
+- **공통 수집 엔진:** `config.py`, `models.py`, `hash_util.py`, `http_client.py`, `pdf_extractor.py`, `repository.py`, `main.py`
+- **사이트별 어댑터 (`sources/`):**
+  - `sources/base.py`: 사이트별 구현이 지켜야 할 공통 인터페이스(`NoticeSiteAdapter`, `ListParseError`)
+  - `sources/registry.py`: `--source` 옵션과 기본 출처(`DEFAULT_SOURCE`)를 관리하는 등록표
+  - `sources/seoul_youth.py`: 1차 등록 사이트 (`seoul_youth` — 서울특별시 청년몽땅정보통 공지사항, `terms_status="conditional"`)
+  - `sources/seoul_campustown.py`: 우선 구현 후보 (`seoul_campustown` — 서울특별시 캠퍼스타운 캠타프로그램, 대학별 청년 창업·교육 모집, 기본 설정 비활성 `default_active=false`, `terms_status="conditional"`)
+  - `sources/gh_apply.py`: 우선 구현 후보 (`gh_purchase_rent` 매입임대 `sr7155` / `gh_rent_house` 임대주택 `sr7150` — GH 주택청약·임대센터, 청년 주거 관련 공고 우선 정렬, 기본 설정 비활성 `default_active=false`, `terms_status="unverified"`)
+- **저장 테이블(V2):** `sources`, `crawl_runs`, `notices`, `notice_versions`, `notice_attachments`, `crawl_failures`
+
+## 출처 · `robots.txt` · 이용 조건 안전장치
+
+수집기는 요청 전에 **출처 활성 여부(`sources.is_active`)**와 **출처·경로·리다이렉트 제한**을 검사합니다. 기본 실행에서는 **사이트 이용 조건(`terms_status`)**도 확인합니다.
+
+1. **이용 조건 확인 (`terms_status`):**
+   - `confirmed`: 이용약관·저작권(공공누리 등) 확인이 끝난 사이트.
+   - `conditional` / `unverified`: 이용 조건이 확정되지 않은 사이트. **기본 실행에서는 외부 요청을 보내지 않고 즉시 중단(종료 코드 3)**합니다. (`seoul_youth`는 `conditional`로 차단 유지)
+   - `--download-only`: 활성 출처의 공고 및 첨부 원본을 수집하고 파일 위치를 DB에 기록합니다. 이용 조건 상태를 갱신하지 않으며 PDF 텍스트 추출은 생략합니다. `--limit`은 공고 수를 제한합니다.
+2. **비활성 출처 보호 (`sources.is_active = false` 및 `default_active = false`):**
+   - DB에 등록된 출처가 비활성 상태이거나, DB에 아직 등록되지 않은 후보 출처의 기본 설정이 비활성(`default_active=false`)이면 일반 실행과 `--dry-run` 모두 외부 요청을 보내지 않고 즉시 중단(종료 코드 4)합니다. 활성 상태 조회 자체가 DB 오류로 실패한 경우에도 외부 요청 없이 중단(종료 코드 2)합니다.
+   - `seoul_campustown`, `gh_purchase_rent`, `gh_rent_house`는 팀 채택 및 자료 이용 범위 확인 전까지 기본 설정에서 비활성(`default_active=false`) 상태로 유지됩니다.
+3. **요청 전 출처·경로·리다이렉트 검사:**
+   - 승인된 사이트에서도 **목록, 상세, 첨부, 이미지 및 HTTP 리다이렉트(3xx) 목적지**마다 허용 출처(`allowed_origins`)와 `robots.txt` 경로 규칙을 요청 전에 검사합니다.
+   - `robots.txt` 경로 규칙은 허용(`Allow`)과 차단(`Disallow`)이 겹칠 때 **가장 구체적인(긴) 규칙을 우선** 적용하며, 길이가 같아 충돌하면 안전하게 차단합니다.
+   - `robots.txt`가 `200 OK`의 정상 텍스트 규칙이며 허용일 때만 DB에 `(robots_checked_at, true)`를 저장합니다.
+   - `200 OK` 차단·`401`·`403`이면 DB에 `(robots_checked_at, false)`를 저장하고 중단(종료 코드 3)합니다.
+   - **`404`(없음), `5xx` 서버 오류, 또는 `HTTP 200`으로 HTML/XML/JSON 오류 페이지가 반환된 경우**에는 허용으로 처리하지 않고 차단하며, 기존 DB에 과거 허용(`true`) 기록이 남아 있더라도 `(NULL, NULL)`로 초기화해 현재 허용된 것처럼 보이지 않게 합니다.
+
+## 버전 관리 · 파일 안전 저장 · 오류 구분
+
+- **첨부파일 무결성 검증 및 내용 변경 감지 (V2 규칙):** PDF 주소가 점검 안내 HTML을 반환하거나 중간에서 잘린·손상된 불완전 PDF(`%%EOF`/`startxref` 누락, `Content-Length` 불일치, `pdfplumber` 구조 파싱 실패)를 반환하면 파일 저장·다운로드 완료 기록·버전 확정 전에 걸러내 기존 첨부와 공고 버전을 그대로 유지합니다. 정상 구조의 스캔(이미지 전용) PDF는 다운로드 완료(`downloaded`)로 보존하고 텍스트 추출 단계(`extract_text`)에서만 분리 기록합니다. 파일명과 URL이 같아도 이전에 정상 다운로드한 파일과 새로 정상 다운로드한 정상 파일의 SHA-256 해시가 달라지면, 이전 버전과 기존 파일을 보존한 채 새 `notice_versions` 행을 생성합니다. 다운로드 실패나 실패 후 재시도만으로는 새 버전을 만들지 않습니다.
+- **원자적 파일 저장 및 무결성 복구:** 파일을 같은 디렉터리의 임시 파일에 끝까지 쓰고(`fsync`) 최종 경로로 원자적 교체(`os.replace`)합니다. 기존 파일을 재사용하기 전에는 실제 디스크 파일의 SHA-256 해시를 검증하며, 일부만 저장되었거나 손상된 파일은 재실행 시 자동으로 복구합니다.
+- **다운로드 vs 텍스트 추출 상태·재시도 분리 및 오류 구분:**
+  - 정상 빈 목록(`found_count=0`, `status='completed'`) / 목록 구조 파싱 실패(`ListParseError`, `status='failed'`, `found_count=NULL`) / 상세 요청 전체 실패(`status='failed'`)를 구분합니다.
+  - 파일 다운로드(`download_status`, `download_attempts`, 상한 `COLLECTOR_MAX_ATTACHMENT_ATTEMPTS=3`)와 텍스트 추출(`extracted_text` 및 `crawl_failures.stage='extract_text'` 건수 기반 `extract_status`, 상한 `COLLECTOR_MAX_EXTRACT_ATTEMPTS=3`)을 분리 관리합니다.
+  - 다운로드가 이미 성공한 PDF의 텍스트 추출이 일시적으로 실패했거나 `--no-extract-pdf`로 건너뛴 경우, 다음 재실행 시 또는 외부 요청 없는 로컬 재처리 모드(`--retry-extract`)로 `download_attempts`를 늘리거나 새 공고 버전을 만들지 않고 텍스트만 제한 횟수 안에서 재추출할 수 있습니다.
+  - 다운로드 성공 후 텍스트 결과를 DB에 기록하다 DB 오류가 발생하면, `download_status='downloaded'`를 유지해 다운로드 실패(`download_file`)와 구분하고 `extract_text` 오류와 함께 해당 `crawl_runs`를 `failed`로 마감(종료 코드 1)합니다.
+  - 실행 중 DB 오류나 예기치 못한 예외가 나더라도 복구 연결로 `crawl_runs`를 `failed`로 마감해 `running` 상태에 방치되지 않도록 처리합니다.
+- **추출 AI 담당자와의 협의 필요 항목 (HWPX · OCR · `extracted_text` 저장 담당):**
+  - V2 주석 기준 `notice_attachments.extracted_text`는 추출 AI(3번)가 채우는 컬럼입니다. 현재 수집기는 API 연동 확인 편의를 위해 텍스트 PDF에 한해 추출 및 재추출(`--retry-extract`)을 지원하되 `--no-extract-pdf`로 끌 수 있습니다.
+  - **HWP/HWPX 파싱, 스캔 PDF OCR 처리, 그리고 최종적으로 수집기와 추출 AI 중 어느 쪽이 `notice_attachments.extracted_text`를 저장할지**는 추출 AI 담당자(3번)와의 협의 사항으로 남겨 둡니다.
+
+## 보안 패치 반영 의존성 (`requirements.txt`)
+
+- `requests==2.33.1` (CVE-2024-47081, CVE-2026-25645 수정 반영)
+- `pdfplumber==0.11.11` + `pdfminer.six==20260107` (CVE-2025-64512, CVE-2025-70559 수정 반영)
+
+## 격리된 테스트 환경에서 확인하기 (외부 사이트 호출 없이 합성 테스트)
+
+기존 `compose.yaml`을 수정하지 않고 별도 `compose.collector.yaml`을 함께 지정합니다.
+
+> **DB 테스트 실행 전 주의 (새 격리 프로젝트·빈 DB 사용 및 실제 데이터 정리 방식)**
+> - DB 통합 테스트(`tests/test_repository_integration.py`)는 **반드시 이전에 사용한 적 없는 새 Compose 프로젝트 이름**으로 **빈 DB 볼륨**을 새로 만들어 실행하세요. 이미 존재하는 프로젝트 이름을 재사용하면 기존 볼륨의 DB 데이터가 그대로 연결됩니다. (실행 전 `docker volume ls`로 같은 이름의 볼륨이 없는지 확인하세요.)
+> - **실제 데이터 정리 방식:**
+>   - 저장소 단위 테스트(`test_deduplication_versioning_and_failure_separation`, `test_robots_404_keeps_db_robots_columns_null`)는 단일 트랜잭션 안에서 실행 후 `ROLLBACK`으로 정리합니다.
+>   - 실행 흐름 통합 테스트(`run_collection` 호출 테스트)는 실제 커밋·오류 복구를 검증하기 위해 합성 출처(`*.invalid`) 행을 DB에 **`COMMIT`한 뒤**, 각 테스트의 `finally` 블록에서 해당 합성 출처의 행(`crawl_failures` → `notices` → `crawl_runs` → `sources`)을 **`DELETE`로 정리**합니다.
+>   - 따라서 공유 DB나 기존 작업용 DB에는 `RUN_DB_TESTS=1`을 실행하지 마세요. 테스트가 중간에 강제 종료되면 합성 행이 해당 격리 볼륨에 남을 수 있습니다.
+
+### Windows PowerShell (`MORPH-collector` 루트 폴더)
+
+```powershell
+# 1. 기존 볼륨과 겹치지 않는 새 격리 프로젝트 이름과 빈 포트 지정 (예: 실행 시각 포함)
+$env:COMPOSE_PROJECT_NAME = "morph-collector-test-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+$env:MORPH_DB_PORT = "55444"
+$env:MORPH_API_PORT = "18087"
+
+# 2. 새 빈 DB(PostgreSQL 17 + Flyway V1~V5)와 API 기동 및 수집기 이미지 빌드
+docker compose -f compose.yaml -f compose.collector.yaml up -d --build
+docker compose -f compose.yaml -f compose.collector.yaml wait flyway
+docker compose -f compose.yaml -f compose.collector.yaml build collector
+
+# 3. 등록된 사이트 상태 확인 (외부 요청 없음)
+docker compose -f compose.yaml -f compose.collector.yaml run --rm --no-deps collector --list-sources
+
+# 4. 단위 테스트 (파싱·합성 PDF·robots 5xx/규칙 중첩/리다이렉트 차단·--dry-run 비활성 차단·원자적 복구, 외부망·DB 불필요)
+docker compose -f compose.yaml -f compose.collector.yaml run --rm --no-deps --entrypoint pytest collector -v tests/test_parser_and_hash.py tests/test_policy_and_adapter.py
+
+# 5. DB 통합 테스트 (새 격리 빈 DB 대상: 일부는 ROLLBACK, run_collection 통합 테스트는 COMMIT 후 finally에서 합성 행 DELETE)
+docker compose -f compose.yaml -f compose.collector.yaml run --rm -e RUN_DB_TESTS=1 --entrypoint pytest collector -v tests/test_repository_integration.py
+
+# 6. 종료 (컨테이너만 종료, 테스트 볼륨 보존; 테스트 볼륨까지 삭제하려면 down -v 사용)
+docker compose -f compose.yaml -f compose.collector.yaml down
+Remove-Item Env:COMPOSE_PROJECT_NAME, Env:MORPH_DB_PORT, Env:MORPH_API_PORT
+```
+
+### macOS / Linux (`MORPH-collector` 루트 폴더)
+
+```sh
+# 1. 기존 볼륨과 겹치지 않는 새 격리 프로젝트 이름과 빈 포트 지정
+export COMPOSE_PROJECT_NAME="morph-collector-test-$(date +%Y%m%d-%H%M%S)"
+export MORPH_DB_PORT=55444
+export MORPH_API_PORT=18087
+
+# 2. 새 빈 DB(PostgreSQL 17 + Flyway V1~V5)와 API 기동 및 수집기 이미지 빌드
+docker compose -f compose.yaml -f compose.collector.yaml up -d --build
+docker compose -f compose.yaml -f compose.collector.yaml wait flyway
+docker compose -f compose.yaml -f compose.collector.yaml build collector
+
+# 3. 등록된 사이트 상태 확인 및 단위·DB 통합 테스트 실행 (DB 통합 테스트는 COMMIT 후 finally에서 합성 행 DELETE 포함)
+docker compose -f compose.yaml -f compose.collector.yaml run --rm --no-deps collector --list-sources
+docker compose -f compose.yaml -f compose.collector.yaml run --rm -e RUN_DB_TESTS=1 --entrypoint pytest collector -v
+
+# 4. 종료 (컨테이너만 종료, 테스트 볼륨 보존; 테스트 볼륨까지 삭제하려면 down -v 사용)
+docker compose -f compose.yaml -f compose.collector.yaml down
+unset COMPOSE_PROJECT_NAME MORPH_DB_PORT MORPH_API_PORT
+```
+
+## GH 정정 공고 처리 기준 (같은 게시물 수정 vs 별도 정정 게시물)
+
+- GH 청약공고는 게시물 고유 번호 `pbancNo`를 기준으로 `original_no = pbancNo`, `compare_key = "pbancNo=<번호>"`로 식별합니다(`pbancKndCd`는 상세 주소에만 사용).
+  - **같은 게시물 수정(`pbancNo` 동일):** 제목이 `[정정공고]`로 바뀌거나 본문·PDF가 교체되면(또는 `pbancKndCd`가 `01 → 02`로 바뀌어도) 같은 `notices` 행 아래 새 버전(`notice_versions.version_no = 2`)으로 누적됩니다.
+  - **별도 게시물 정정 공고(새 `pbancNo` 부여):** 기존 공고에 합치지 않고 **별도 `notices` 행(새 `notice_id`, `version_no = 1`)**으로 구분 저장합니다.
+- **원본과 별도 정정 게시물의 직접 연결 한계:** 현재 GH 상세 HTML에는 원본 `pbancNo` 참조 필드가 없고, DB V2 `notices` 테이블과 서비스 API(`/notices`)에도 별도 공고 간 연결 컬럼·관계 테이블이 없습니다. 향후 정식 연결이 필요하면 서비스 백엔드와 협의해 DB 스키마 확장을 검토합니다.
+
+## 후속 확장 범위
+
+- 팀 채택·자료 이용 범위 확인 완료된 후보 사이트의 DB 활성화(`sources.is_active = true`) 및 `terms_status` 갱신
+- `crawl_jobs` 기반 자동 스케줄링 및 작업 큐(`FOR UPDATE SKIP LOCKED`)
+- `collection_rules` DB 규칙 버전 연동 및 HWP/HWPX 텍스트 추출 연계

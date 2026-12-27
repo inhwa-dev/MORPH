@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import struct
+import subprocess
 import zlib
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
@@ -14,7 +15,7 @@ from defusedxml.common import DefusedXmlException
 from morph_collector.hash_util import normalize_text
 
 
-DOCUMENT_EXTENSIONS = ("docx", "hwpx", "hwp")
+DOCUMENT_EXTENSIONS = ("doc", "docx", "hwpx", "hwp")
 EXTRACTABLE_EXTENSIONS = ("pdf", *DOCUMENT_EXTENSIONS)
 _MAX_BODY_BYTES = 32 * 1024 * 1024
 _WORD_NS = (
@@ -160,9 +161,32 @@ def _extract_hwp(path: Path) -> str:
     return "\n".join(paragraphs)
 
 
+def _extract_doc(path: Path) -> str:
+    if path.stat().st_size > _MAX_BODY_BYTES:
+        raise DocumentTextExtractionError("DOC exceeds the extraction size limit")
+    try:
+        result = subprocess.run(
+            ["antiword", "-m", "UTF-8.txt", "-w", "0", str(path.resolve())],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=20,
+            check=True,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise DocumentTextExtractionError("DOC extraction timed out") from exc
+    except subprocess.CalledProcessError as exc:
+        raise DocumentTextExtractionError("DOC could not be read by antiword") from exc
+    return result.stdout.decode("utf-8")
+
+
 def extract_document_text(path: Path, extension: str) -> str:
     try:
-        raw = _extract_hwp(path) if extension == "hwp" else _extract_zip_document(path, extension)
+        if extension == "doc":
+            raw = _extract_doc(path)
+        elif extension == "hwp":
+            raw = _extract_hwp(path)
+        else:
+            raw = _extract_zip_document(path, extension)
     except (
         OSError, KeyError, BadZipFile, ParseError, DefusedXmlException, RuntimeError,
         struct.error, zlib.error, UnicodeError,

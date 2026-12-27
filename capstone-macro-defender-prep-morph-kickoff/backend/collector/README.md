@@ -127,8 +127,9 @@ docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yam
   - 다운로드가 끝난 지원 문서는 `--retry-extract`로 외부 요청 없이 다시 읽을 수 있습니다. 다운로드 횟수와 공고 버전은 유지됩니다. `--no-extract-pdf`는 이름을 그대로 유지하며 PDF와 지원 문서의 텍스트 추출을 모두 건너뜁니다.
   - 다운로드 성공 후 텍스트 결과를 DB에 기록하다 DB 오류가 발생하면, `download_status='downloaded'`를 유지해 다운로드 실패(`download_file`)와 구분하고 `extract_text` 오류와 함께 해당 `crawl_runs`를 `failed`로 마감(종료 코드 1)합니다.
   - 실행 중 DB 오류나 예기치 못한 예외가 나더라도 복구 연결로 `crawl_runs`를 `failed`로 마감해 `running` 상태에 방치되지 않도록 처리합니다.
-- **지원 문서:** 텍스트 PDF, DOCX, HWPX, 보호되지 않은 HWP 5 본문의 글을 기존 `notice_attachments.extracted_text` 칸에 저장합니다. DOCX·HWPX·HWP 작업 건수는 실행 결과의 `document_text`에서 확인할 수 있습니다.
-  - DOC와 OCR은 후속 범위입니다. 문서 속 이미지와 원본 문서의 시각적인 배치는 텍스트에 포함되지 않습니다.
+- **지원 문서:** 텍스트 PDF, DOC, DOCX, HWPX, 보호되지 않은 HWP 5 본문의 글을 기존 `notice_attachments.extracted_text` 칸에 저장합니다. Word·한글 문서의 처리 건수는 실행 결과의 `document_text`에서 확인할 수 있습니다.
+  - 구형 Word DOC는 Docker 이미지에 포함된 `antiword`로 읽습니다. 기존 이미지를 쓰고 있었다면 `docker compose -f compose.yaml -f compose.collector.yaml build collector`를 다시 실행하세요. 읽을 수 없는 문서는 추출 실패로 기록됩니다.
+  - OCR은 후속 범위입니다. 문서 속 이미지와 원본 문서의 시각적인 배치는 텍스트에 포함되지 않습니다.
   - 이 기능의 팀 내 최종 저장 담당과 분석기 연동을 확인해야 합니다. 현재 V2 주석에는 추출 AI(3번)가 이 칸을 채우는 것으로 적혀 있습니다.
 
 ## 보안 패치 반영 의존성 (`requirements.txt`)

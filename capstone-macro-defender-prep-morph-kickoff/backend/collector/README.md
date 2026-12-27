@@ -2,6 +2,80 @@
 
 공공기관 공고의 원문(HTML 본문·첨부파일·출처·게시일·수집 시각·버전)을 수집해 PostgreSQL V2 테이블에 직접 저장하는 공통 공고 수집기입니다.
 
+## 팀원용 빠른 시작
+
+### 1. 모드 고르기
+
+공고가 필요할 때는 **일반 수집**을 사용하세요. 공고와 첨부파일을 받아 저장하고, 지원하는 첨부에서 글자를 뽑아 DB에 넣습니다. 마감일과 시각은 그다음에 분석기가 골라냅니다.
+
+| 원하는 작업 | 모드 | 결과 |
+| --- | --- | --- |
+| 공고와 첨부를 받고 첨부 글도 저장 | 일반 수집 | 공고 본문과 첨부 정보, 원본 파일, 읽을 수 있는 첨부 텍스트를 저장합니다. |
+| 공고와 첨부 원본까지만 저장 | `--download-only` | 첨부 텍스트 추출을 미룹니다. 일반 수집과 같은 약관·robots.txt 검사를 거칩니다. |
+| 전에 받은 파일에서 글만 뽑기 | `--retry-extract` | 아직 텍스트가 없는 첨부를 읽어 DB에 저장합니다. 이미 저장된 원본을 사용합니다. |
+| 저장 전에 공고가 어떻게 읽히는지 보기 | `--dry-run` | 사이트에서 공고 정보를 읽고 화면에 출력합니다. 이 모드에는 신규 DB 저장과 첨부 다운로드가 없습니다. |
+| 등록된 사이트와 검토 상태 보기 | `--list-sources` | 수집기에서 사용할 사이트 이름을 표시합니다. 외부 사이트에 접속하지 않습니다. |
+| 첨부 원본이 필요 없는 본문 수집 | `--no-download` | 본문과 첨부의 이름·주소 같은 정보만 저장합니다. |
+
+### 2. 내 PC에서 DB와 수집기 준비
+
+Docker Desktop을 실행하고, 터미널에서 `compose.yaml`과 `compose.collector.yaml`이 같이 있는 **MORPH 저장소 루트**를 엽니다. 아래 명령은 Windows PowerShell과 macOS 터미널에서 한 줄씩 실행할 수 있습니다.
+
+```sh
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml up -d db flyway
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml wait flyway
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml build collector
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml run --rm --no-deps collector --list-sources
+```
+
+Flyway가 `status code 0`으로 끝나면 DB 준비가 완료된 상태입니다. 이 이름을 계속 사용하면 이전에 받은 파일과 DB를 다시 연결합니다.
+
+### 3. 검토가 끝난 출처에서 한 건 실행
+
+담당자가 기관 약관을 보고 **이번 작업 범위의 자동 수집·보관·텍스트 처리에 금지 조항이 없는지** 확인합니다. 확인한 약관 주소, 날짜, 대상 범위를 팀 기록에 남깁니다. 수집기는 이 검토 결과와 요청 경로의 `robots.txt` 허용 여부를 확인합니다.
+
+- `--terms-no-prohibition`은 **약관을 검토한 사람이 이번 실행의 결과를 직접 지정**하는 옵션입니다. 적용 범위가 불명확하면 팀 기록에 확인이 필요한 항목을 남깁니다.
+- 출처가 기본 비활성 상태라면, 검토가 끝난 출처를 담당자가 먼저 로컬 DB의 `sources`에 활성 상태로 등록해야 합니다. `--list-sources`에서 `source_key`, `list_url`, `default_active`를 확인할 수 있습니다.
+- 아래는 서울캠퍼스타운 공고 번호 `2977`을 넣은 **명령 형식 예시**입니다. 서울캠퍼스타운의 이용 범위는 아직 확인 중입니다. 팀에서 검토하고 활성화한 출처의 이름과 공고 번호로 바꿔 실행하세요.
+
+```sh
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml run --rm collector --source seoul_campustown --notice-id 2977 --limit 1 --terms-no-prohibition
+```
+
+명령 끝에 `--dry-run`을 붙이면 미리 보기, `--download-only`를 붙이면 원본만 저장합니다. 이미 받은 파일만 처리하려면 `--notice-id 2977`을 빼고 `--retry-extract`를 붙입니다. 이때 `--limit 1`은 공고 번호가 아닌 **처리할 첨부 수**를 제한합니다. `--retry-extract --dry-run`을 함께 쓰면 처리할 첨부를 먼저 볼 수 있습니다.
+
+<details>
+<summary>담당자용 · 검토된 출처를 처음 활성화하기</summary>
+
+아래 명령으로 **로컬 테스트 DB**를 엽니다.
+
+```sh
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml exec db psql -U morph -d morph
+```
+
+`morph=#`가 보이면 아래 SQL의 기관명, 게시판 이름과 목록 주소를 실제 값으로 바꿔 실행합니다. 목록 주소는 `--list-sources`의 `list_url` 값과 같아야 합니다. `is_active`가 `t`로 나오면 활성 상태입니다. 끝나면 `\q`로 PowerShell이나 터미널로 돌아갑니다.
+
+```sql
+INSERT INTO sources (organization_name, board_name, list_url, is_active)
+VALUES ('검토한 기관명', '검토한 게시판 이름', 'https://example.invalid/notice/list', true)
+ON CONFLICT (list_url) DO UPDATE SET is_active = true
+RETURNING id, is_active;
+```
+
+</details>
+
+### 4. 결과 확인과 마감일 분석
+
+- `status: completed`는 수집이 끝났다는 뜻입니다. `new_count`는 새 공고 수, `attachments_downloaded`는 내려받은 첨부 수입니다. `pdf_text_extracted`와 `document_text.extracted`에서 글자를 뽑은 파일 수를 확인합니다. 실패 수가 있으면 함께 확인합니다.
+- `[BLOCKED]`가 뜨면 약관 검토 결과나 robots.txt 상태를, `[SKIPPED]`가 뜨면 출처 활성 여부를 확인합니다.
+- 마감일을 확인하려면 서비스 API에서 공고의 `notice_version_id`로 분석을 요청하고 분석기를 실행합니다. 로컬 테스트에서는 `python runner.py --once --extractor regex`를 쓰면 외부 AI 호출 없이 결과를 확인할 수 있습니다. [분석 요청과 조회](../service-api/README.md) · [분석기 실행 방법](../runner/README.md)
+
+작업이 끝나면 아래 명령으로 컨테이너를 종료합니다. DB와 첨부파일은 그대로 보관됩니다.
+
+```sh
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml down
+```
+
 ## 구조 개요 (공통 수집 엔진 + 사이트별 어댑터)
 
 - **공통 수집 엔진:** `config.py`, `models.py`, `hash_util.py`, `http_client.py`, `pdf_extractor.py`, `repository.py`, `main.py`

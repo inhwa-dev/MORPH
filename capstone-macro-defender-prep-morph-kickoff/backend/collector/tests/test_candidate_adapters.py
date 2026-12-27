@@ -339,11 +339,11 @@ def test_candidate_sites_blocked_by_default_with_zero_http_calls(
         assert spy1.robots_calls == []
         assert spy1.get_calls == []
 
-        # Even with --confirm-terms, Gate 1.5 blocks default_active=False (exit 4) when not active in DB
+        # A terms review does not activate a candidate source.
         spy2 = _SpyClient()
         rc2 = run_collection(
             _make_config(tmp_path),
-            parse_args(["--source", key, "--limit", "1", "--confirm-terms", "--dry-run"]),
+            parse_args(["--source", key, "--limit", "1", "--terms-no-prohibition", "--dry-run"]),
             client=spy2,
         )
         assert rc2 == 4

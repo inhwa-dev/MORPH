@@ -18,7 +18,7 @@ class SourceInfo:
     board_name: str
     list_url: str
     source_key: str = ""
-    terms_status: str = "unverified"  # 'confirmed' | 'conditional' | 'unverified'
+    terms_status: str = "unverified"  # no_prohibition | prohibited | unverified | legacy confirmed/conditional
     terms_note: str = ""
     policy_url: str = ""
     allowed_origins: tuple[str, ...] = ()

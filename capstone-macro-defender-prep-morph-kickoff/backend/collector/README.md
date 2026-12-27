@@ -15,12 +15,13 @@
 
 ## 출처 · `robots.txt` · 이용 조건 안전장치
 
-수집기는 요청 전에 **출처 활성 여부(`sources.is_active`)**와 **출처·경로·리다이렉트 제한**을 검사합니다. 기본 실행에서는 **사이트 이용 조건(`terms_status`)**도 확인합니다.
+기관 약관에서 이번 작업을 금지하는 조항이 없다는 검토 결과가 있고, `robots.txt`가 요청 경로를 허용하는 출처를 수집합니다.
 
-1. **이용 조건 확인 (`terms_status`):**
-   - `confirmed`: 이용약관·저작권(공공누리 등) 확인이 끝난 사이트.
-   - `conditional` / `unverified`: 이용 조건이 확정되지 않은 사이트. **기본 실행에서는 외부 요청을 보내지 않고 즉시 중단(종료 코드 3)**합니다. (`seoul_youth`는 `conditional`로 차단 유지)
-   - `--download-only`: 활성 출처의 공고 및 첨부 원본을 수집하고 파일 위치를 DB에 기록합니다. 이용 조건 상태를 갱신하지 않으며 첨부 텍스트 추출은 생략합니다. `--limit`은 공고 수를 제한합니다.
+1. **약관 검토 (`terms_status`):**
+   - 검토한 URL, 확인 날짜, 수집·보관·텍스트 처리 범위를 작업 기록에 남깁니다. 금지 조항이 없다고 확인한 출처는 `no_prohibition`으로 등록할 수 있습니다. 한 번만 실행할 때는 출처 설정 변경 없이 `--terms-no-prohibition`으로 이번 검토 결과를 지정합니다. 기존 `confirmed` 출처도 실행할 수 있습니다.
+   - `prohibited`는 금지 조항이 있는 출처입니다. 플래그를 주어도 중단합니다. `conditional` 및 `unverified`는 검토 결과가 기록되기 전까지 중단합니다. 약관 검토는 담당자가 직접 수행합니다.
+   - `--download-only`에도 같은 검사를 적용합니다. 이 모드는 원본과 파일 위치만 저장합니다. `--retry-extract`는 약관 검토 결과와 활성 출처의 DB에 기록된 `robots.txt` 허용 상태를 확인한 뒤, 이미 저장한 파일을 외부 접속 없이 처리합니다.
+   - 서버 운영·공유 및 외부 AI 전송은 실제 이용 범위를 따로 확인합니다. 수집기가 분석기를 자동 실행하지는 않습니다.
 2. **비활성 출처 보호 (`sources.is_active = false` 및 `default_active = false`):**
    - DB에 등록된 출처가 비활성 상태이거나, DB에 아직 등록되지 않은 후보 출처의 기본 설정이 비활성(`default_active=false`)이면 일반 실행과 `--dry-run` 모두 외부 요청을 보내지 않고 즉시 중단(종료 코드 4)합니다. 활성 상태 조회 자체가 DB 오류로 실패한 경우에도 외부 요청 없이 중단(종료 코드 2)합니다.
    - `seoul_campustown`, `gh_purchase_rent`, `gh_rent_house`는 팀 채택 및 자료 이용 범위 확인 전까지 기본 설정에서 비활성(`default_active=false`) 상태로 유지됩니다.
@@ -119,6 +120,6 @@ unset COMPOSE_PROJECT_NAME MORPH_DB_PORT MORPH_API_PORT
 
 ## 후속 확장 범위
 
-- 팀 채택·자료 이용 범위 확인 완료된 후보 사이트의 DB 활성화(`sources.is_active = true`) 및 `terms_status` 갱신
+- 약관 검토와 팀 채택이 끝난 후보의 검토 결과 기록 및 DB 활성화(`sources.is_active = true`)
 - `crawl_jobs` 기반 자동 스케줄링 및 작업 큐(`FOR UPDATE SKIP LOCKED`)
 - `collection_rules` DB 규칙 버전 연동

@@ -233,7 +233,6 @@ class PoliteHttpClient:
         request_delay_sec: float = 1.0,
         max_download_bytes: int = 30 * 1024 * 1024,
         allowed_origins: tuple[str, ...] | None = None,
-        allow_missing_robots: bool = False,
         max_redirects: int = 5,
     ) -> None:
         self.user_agent = user_agent
@@ -246,7 +245,6 @@ class PoliteHttpClient:
             if allowed_origins is not None
             else None
         )
-        self.allow_missing_robots = allow_missing_robots
         self.max_redirects = max(0, max_redirects)
         self._last_request_monotonic: float | None = None
         self._robots_cache: dict[str, _CachedRobots] = {}
@@ -477,8 +475,6 @@ class PoliteHttpClient:
         self._validate_origin(url)
         robots_res = self.check_robots(url)
         if robots_res.status == "allowed":
-            return
-        if robots_res.status == "missing_404" and self.allow_missing_robots:
             return
         raise RequestPolicyError(
             f"Blocked by robots/origin policy (status={robots_res.status}) for {url}: {robots_res.reason}"

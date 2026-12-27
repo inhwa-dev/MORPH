@@ -102,7 +102,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--download-only",
         action="store_true",
-        help="이용 조건이 미확인이어도 활성 출처의 원본 파일을 저장하고 첨부 텍스트 추출은 생략",
+        help="약관 및 robots.txt 검사 후 원본 파일만 저장하고 첨부 텍스트 추출은 생략",
     )
     parser.add_argument(
         "--retry-extract",
@@ -115,14 +115,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="DB에 저장하지 않고 수집·파싱 결과만 JSON으로 출력",
     )
     parser.add_argument(
-        "--confirm-terms",
+        "--terms-no-prohibition",
         action="store_true",
-        help="이용 조건이 미확인 또는 조건부(conditional)인 사이트에 대해 사전 확인 후 수동 실행 허용",
-    )
-    parser.add_argument(
-        "--allow-missing-robots",
-        action="store_true",
-        help="robots.txt가 404(없음)인 사이트에 대해 수동 실행 허용 (DB에는 robots_allowed=NULL 유지)",
+        help="기관 약관을 검토해 이번 실행의 수집·보관·텍스트 처리 범위를 금지하는 조항이 없음을 기록",
     )
     args = parser.parse_args(argv)
     if args.download_only:
@@ -468,6 +463,18 @@ def retry_failed_extractions(
                 return 0
 
             source_id = source_status[0]
+            if not source_status[1]:
+                print(f"[SKIPPED] 비활성 출처입니다 (source_id={source_id}).", file=sys.stderr)
+                return 4
+            robots_record = conn.execute(
+                "SELECT robots_allowed FROM sources WHERE id = %s", (source_id,)
+            ).fetchone()
+            if robots_record is None or robots_record[0] is not True:
+                print(
+                    f"[BLOCKED] 출처의 robots.txt 허용 기록이 없습니다 (source_id={source_id}).",
+                    file=sys.stderr,
+                )
+                return 3
             pending_tasks = load_pending_extractions(
                 conn,
                 source_id=source_id,
@@ -630,20 +637,29 @@ def run_collection(
     active_adapter = adapter if adapter is not None else get_adapter(args.source)
     source_info = active_adapter.source_info
 
-    # Standalone local text-extraction retry mode (0 external HTTP requests)
-    if args.retry_extract:
-        return retry_failed_extractions(config, args, adapter=active_adapter)
-
-    # Gate 1: Site terms-of-use check (separate from robots.txt; blocks before any HTTP/DB call)
-    if source_info.terms_status != "confirmed" and not (args.confirm_terms or args.download_only):
+    terms_status = source_info.terms_status
+    if terms_status == "prohibited":
         print(
-            f"[BLOCKED] '{source_info.organization_name} / {source_info.board_name}'의 이용 조건이 "
-            f"확정되지 않았습니다 (terms_status={source_info.terms_status}). "
-            f"사유: {source_info.terms_note or '이용약관·저작권 사전 확인 필요'}. "
-            "사전 확인 후 수동 실행하려면 --confirm-terms 옵션을 지정하세요.",
+            f"[BLOCKED] '{source_info.organization_name} / {source_info.board_name}' 약관에 금지 조항이 있습니다. "
+            f"사유: {source_info.terms_note or '출처 약관 검토 결과 참고'}.",
             file=sys.stderr,
         )
         return 3
+    if args.terms_no_prohibition:
+        terms_status = "no_prohibition"
+    if terms_status not in ("no_prohibition", "confirmed"):
+        print(
+            f"[BLOCKED] '{source_info.organization_name} / {source_info.board_name}'의 약관 검토 결과가 "
+            f"확정되지 않았습니다 (terms_status={terms_status}). "
+            f"참고: {source_info.terms_note or '기관 이용약관 검토 필요'}. "
+            "이번 작업 범위의 금지 조항이 없음을 검토한 뒤 --terms-no-prohibition을 지정하세요.",
+            file=sys.stderr,
+        )
+        return 3
+
+    # Local reprocessing reads saved files and does not make HTTP requests.
+    if args.retry_extract:
+        return retry_failed_extractions(config, args, adapter=active_adapter)
 
     # Gate 1.5: Inactive source check before sending any external requests (including --dry-run)
     try:
@@ -682,7 +698,6 @@ def run_collection(
             max_retries=config.max_retries,
             request_delay_sec=config.request_delay_sec,
             allowed_origins=source_info.effective_allowed_origins(),
-            allow_missing_robots=args.allow_missing_robots,
         )
     )
     try:
@@ -711,13 +726,12 @@ def run_collection(
                     conn.commit()
             return 3
 
-        if robots_res.status == "missing_404" and not args.allow_missing_robots:
+        if robots_res.status == "missing_404":
             if not args.dry_run:
                 _clear_stale_robots_best_effort(config, source_info.list_url)
             print(
-                f"[BLOCKED] {robots_res.robots_url} 이 404(없음)입니다. "
-                "robots.txt가 없다는 이유만으로 수집 허용을 단정하지 않습니다. "
-                "이용 조건을 별도로 확인한 뒤 수동 실행하려면 --allow-missing-robots 옵션을 지정하세요.",
+                f"[BLOCKED] {robots_res.robots_url} 응답이 404입니다. "
+                "robots.txt 허용을 확인할 수 없어 수집을 중단합니다.",
                 file=sys.stderr,
             )
             return 3
@@ -730,7 +744,7 @@ def run_collection(
                     "organization_name": source_info.organization_name,
                     "board_name": source_info.board_name,
                     "list_url": source_info.list_url,
-                    "terms_status": source_info.terms_status,
+                    "terms_status": terms_status,
                     "robots_status": robots_res.status,
                     "robots_checked_at": robots_checked_at.isoformat() if robots_checked_at else None,
                     "robots_allowed": robots_allowed,
@@ -1201,7 +1215,7 @@ def run_collection(
                                 "source_key": source_info.source_key or args.source,
                                 "source_id": summary.source_id,
                                 "crawl_run_id": summary.crawl_run_id,
-                                "terms_status": source_info.terms_status,
+                                "terms_status": terms_status,
                                 "robots_status": robots_res.status,
                                 "status": summary.status,
                                 "found_count": summary.found_count,
@@ -1241,7 +1255,7 @@ def run_collection(
                             "source_key": source_info.source_key or args.source,
                             "source_id": summary.source_id,
                             "crawl_run_id": summary.crawl_run_id,
-                            "terms_status": source_info.terms_status,
+                            "terms_status": terms_status,
                             "robots_status": robots_res.status,
                             "status": summary.status,
                             "found_count": summary.found_count,

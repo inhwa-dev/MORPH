@@ -397,7 +397,7 @@ def test_robots_200_html_error_page_is_rejected_not_allowed(
             adapter = _SyntheticAdapter(terms_status="confirmed")
             rc = run_collection(
                 _make_config(tmp_path),
-                parse_args(["--limit", "1", "--dry-run", "--allow-missing-robots"]),
+                parse_args(["--limit", "1", "--dry-run"]),
                 adapter=adapter,
                 client=client,
             )
@@ -602,29 +602,52 @@ def test_unconfirmed_terms_blocks_before_any_http_call(
     assert rc == 3
     assert spy_client.robots_calls == []
     assert spy_client.get_calls == []
-    assert "--confirm-terms" in capsys.readouterr().err
+    assert "--terms-no-prohibition" in capsys.readouterr().err
 
 
-def test_download_only_reaches_robots_check_without_confirming_terms(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mode", [["--download-only"], ["--retry-extract"], []])
+def test_unreviewed_terms_block_all_processing_modes(
+    tmp_path: Path, mode: list[str]
 ) -> None:
-    monkeypatch.setattr("morph_collector.main._lookup_source_active_status", lambda *a, **kw: (1, True))
     adapter = _SyntheticAdapter(terms_status="conditional")
     robots = RobotsCheckResult(
         checked_at=datetime.now(timezone.utc),
-        status="error",
-        http_status=None,
+        status="allowed",
+        http_status=200,
         robots_url="https://synthetic.example.invalid/robots.txt",
-        reason="test connection error",
     )
     client = _SpyHttpClient(robots)
-    args = parse_args(["--limit", "1", "--download-only"])
-
-    assert args.no_extract_pdf
-    assert not args.confirm_terms
-    assert run_collection(_make_config(tmp_path), args, adapter=adapter, client=client) == 2
-    assert len(client.robots_calls) == 1
+    assert run_collection(_make_config(tmp_path), parse_args(mode), adapter=adapter, client=client) == 3
+    assert client.robots_calls == []
     assert client.get_calls == []
+
+
+@pytest.mark.parametrize("mode", [["--download-only"], ["--retry-extract"], []])
+def test_registered_prohibition_cannot_be_overridden(tmp_path: Path, mode: list[str]) -> None:
+    adapter = _SyntheticAdapter(terms_status="prohibited")
+    args = parse_args(["--terms-no-prohibition", *mode])
+    assert run_collection(_make_config(tmp_path), args, adapter=adapter) == 3
+
+
+@pytest.mark.parametrize("status, flags", [
+    ("no_prohibition", []),
+    ("unverified", ["--terms-no-prohibition"]),
+])
+def test_terms_no_prohibition_and_allowed_robots_allow_collection_preview(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    status: str, flags: list[str],
+) -> None:
+    monkeypatch.setattr("morph_collector.main._lookup_source_active_status", lambda *a, **kw: (1, True))
+    adapter = _SyntheticAdapter(terms_status=status)
+    client = _SpyHttpClient(RobotsCheckResult(
+        datetime.now(timezone.utc), "allowed", 200, "https://synthetic.example.invalid/robots.txt"
+    ))
+    args = parse_args(["--limit", "1", "--dry-run", *flags])
+    assert run_collection(_make_config(tmp_path), args, adapter=adapter, client=client) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["source"]["terms_status"] == "no_prohibition"
+    assert client.robots_calls == [adapter.source_info.list_url]
+    assert client.get_calls
 
 
 def test_missing_robots_404_blocks_by_default_and_never_marks_allowed(
@@ -645,15 +668,9 @@ def test_missing_robots_404_blocks_by_default_and_never_marks_allowed(
     rc1 = run_collection(_make_config(tmp_path), args_blocked, adapter=adapter, client=spy_client)
     assert rc1 == 3
     assert spy_client.get_calls == []
-    assert "--allow-missing-robots" in capsys.readouterr().err
-
-    args_allowed = parse_args(["--limit", "1", "--dry-run", "--allow-missing-robots"])
-    rc2 = run_collection(_make_config(tmp_path), args_allowed, adapter=adapter, client=spy_client)
-    assert rc2 == 0
-    out = json.loads(capsys.readouterr().out)
-    assert out["source"]["robots_status"] == "missing_404"
-    assert out["source"]["robots_allowed"] is None
-    assert out["source"]["robots_checked_at"] is None
+    assert "404" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        parse_args(["--allow-missing-robots"])
 
 
 def test_robots_error_returns_exit_code_2_without_fetching(
@@ -669,7 +686,7 @@ def test_robots_error_returns_exit_code_2_without_fetching(
         reason="connection timeout",
     )
     spy_client = _SpyHttpClient(robots_err)
-    args = parse_args(["--limit", "1", "--dry-run", "--allow-missing-robots"])
+    args = parse_args(["--limit", "1", "--dry-run", "--terms-no-prohibition"])
 
     rc = run_collection(_make_config(tmp_path), args, adapter=adapter, client=spy_client)
     assert rc == 2

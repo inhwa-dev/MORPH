@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -1274,6 +1275,7 @@ def test_download_only_then_extract_document_into_db(tmp_path: Path, capsys, ext
         list_url,
         attachments=[AttachmentCandidate("file", None, f"notice.{extension}", extension, file_url)],
     )
+    adapter.source_info = replace(adapter.source_info, terms_status="unverified")
     client = _ScriptedClient(
         robots_result=RobotsCheckResult(
             datetime.now(timezone.utc), "allowed", 200, "https://synthetic-e2e.invalid/robots.txt"
@@ -1287,12 +1289,24 @@ def test_download_only_then_extract_document_into_db(tmp_path: Path, capsys, ext
         WHERE s.list_url = %s
     """
     try:
-        assert run_collection(cfg, parse_args(["--download-only", "--limit", "1"]), adapter=adapter, client=client) == 0
+        download_args = parse_args(["--download-only", "--terms-no-prohibition", "--limit", "1"])
+        assert run_collection(cfg, download_args, adapter=adapter, client=client) == 0
         capsys.readouterr()
         with psycopg.connect(cfg.dsn()) as conn:
             assert conn.execute(query, (list_url,)).fetchall() == [(None, 1)]
 
-        assert run_collection(cfg, parse_args(["--retry-extract", "--limit", "1"]), adapter=adapter) == 0
+        retry_args = parse_args(["--retry-extract", "--terms-no-prohibition", "--limit", "1"])
+        with psycopg.connect(cfg.dsn()) as conn:
+            conn.execute(
+                "UPDATE sources SET robots_allowed=false WHERE list_url = %s", (list_url,)
+            )
+        assert run_collection(cfg, retry_args, adapter=adapter) == 3
+        with psycopg.connect(cfg.dsn()) as conn:
+            assert conn.execute(query, (list_url,)).fetchall() == [(None, 1)]
+            conn.execute(
+                "UPDATE sources SET robots_allowed=true WHERE list_url = %s", (list_url,)
+            )
+        assert run_collection(cfg, retry_args, adapter=adapter) == 0
         assert json.loads(capsys.readouterr().out)["document_text"] == {"extracted": 1}
         with psycopg.connect(cfg.dsn()) as conn:
             assert conn.execute(query, (list_url,)).fetchall() == [("신청 마감 2026-12-31 18:00", 1)]

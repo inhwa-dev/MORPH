@@ -18,6 +18,7 @@ from pathlib import Path
 APPLICATION_KEYS = (
     "신청기간", "신청 기간", "접수기간", "접수 기간", "신청접수",
     "접수마감", "접수 마감", "신청마감", "신청 마감",
+    "제출 기한", "제출기한",
 )
 KEYS = (*APPLICATION_KEYS, "모집기간", "모집:")
 RANGE = re.compile(r"[~∼～–—]|(?<!\s)(?<!UTC)(?<!GMT)\s+-\s+", re.IGNORECASE)

@@ -8,6 +8,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from runner import extract_with_regex
 
 
+def test_submission_deadline_without_clock():
+    line = "3) 제출 기한: 2026. 12. 31.(목)"
+    result = extract_with_regex(line, None)
+    assert result.deadline == "2026-12-31"
+    assert result.evidence == line
+
+
 def test_attachment_time_enriches_matching_deadline():
     more_precise = "신청기간 : 공고일 ~ 2026.2.22.(일) 24시까지"
     text = f"모집기간 : 2026년 1월 30일 ~ 2월 22일\n{more_precise}"

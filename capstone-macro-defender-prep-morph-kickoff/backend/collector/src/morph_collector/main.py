@@ -11,6 +11,11 @@ from morph_collector.config import CollectorConfig
 from morph_collector.hash_util import sha256_bytes, sha256_file
 from morph_collector.http_client import InvalidAttachmentContentError, PoliteHttpClient
 from morph_collector.models import AttachmentCandidate, ListItem, NoticeCandidate, RunSummary
+from morph_collector.document_extractor import (
+    DOCUMENT_EXTENSIONS,
+    DocumentTextExtractionError,
+    extract_document_text,
+)
 from morph_collector.pdf_extractor import (
     PdfIntegrityError,
     PdfTextExtractionError,
@@ -26,7 +31,7 @@ from morph_collector.repository import (
     find_existing_storage_key,
     finish_crawl_run,
     get_source_active_status,
-    load_pending_pdf_extractions,
+    load_pending_extractions,
     mark_attachment_downloaded,
     mark_attachment_failed,
     persist_attachment_blob,
@@ -92,17 +97,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--no-extract-pdf",
         action="store_true",
-        help="PDF 첨부는 내려받되 텍스트 추출(extracted_text)은 건너뜀",
+        help="PDF와 지원 문서의 텍스트 추출 생략 (기존 옵션 이름)",
     )
     parser.add_argument(
         "--download-only",
         action="store_true",
-        help="이용 조건이 미확인이어도 활성 출처의 원본 파일을 저장하고 PDF 텍스트 추출은 생략",
+        help="이용 조건이 미확인이어도 활성 출처의 원본 파일을 저장하고 첨부 텍스트 추출은 생략",
     )
     parser.add_argument(
         "--retry-extract",
         action="store_true",
-        help="이미 다운로드된 PDF 중 텍스트 추출이 미완료·실패한 첨부만 외부 요청 없이 로컬에서 재추출",
+        help="이미 다운로드된 지원 문서 중 텍스트 추출이 미완료·실패한 첨부만 외부 요청 없이 로컬에서 재추출",
     )
     parser.add_argument(
         "--dry-run",
@@ -310,7 +315,13 @@ def _record_extract_db_failure_best_effort(
         )
 
 
-def _extract_pdf_for_attachment(
+def _read_attachment_text(local_path, extension: str | None) -> str:
+    if extension in DOCUMENT_EXTENSIONS:
+        return extract_document_text(local_path, extension)
+    return extract_pdf_text(local_path)
+
+
+def _extract_attachment_text(
     config: CollectorConfig,
     conn: psycopg.Connection,
     *,
@@ -323,8 +334,8 @@ def _extract_pdf_for_attachment(
     summary: RunSummary,
 ) -> tuple[str, datetime] | None:
     try:
-        extracted = extract_pdf_text(local_path)
-    except PdfTextExtractionError as exc:
+        extracted = _read_attachment_text(local_path, att_task.candidate.file_ext)
+    except (PdfTextExtractionError, DocumentTextExtractionError) as exc:
         conn.rollback()
         record_failure(
             conn,
@@ -338,7 +349,7 @@ def _extract_pdf_for_attachment(
             reason=str(exc),
         )
         conn.commit()
-        summary.pdf_text_failed += 1
+        summary.record_extraction(att_task.candidate.file_ext, "failed")
         return None
 
     extracted_at = datetime.now(timezone.utc)
@@ -350,10 +361,10 @@ def _extract_pdf_for_attachment(
             extracted_at=extracted_at,
         )
         conn.commit()
-        summary.pdf_text_extracted += 1
+        summary.record_extraction(att_task.candidate.file_ext, "extracted")
         return extracted, extracted_at
     except Exception as exc:
-        summary.pdf_text_failed += 1
+        summary.record_extraction(att_task.candidate.file_ext, "failed")
         summary.failed_count += 1
         _record_extract_db_failure_best_effort(
             config,
@@ -426,13 +437,13 @@ def _lookup_source_active_status(config: CollectorConfig, list_url: str) -> tupl
         return get_source_active_status(pre_conn, list_url)
 
 
-def retry_failed_pdf_extractions(
+def retry_failed_extractions(
     config: CollectorConfig,
     args: argparse.Namespace,
     *,
     adapter: NoticeSiteAdapter,
 ) -> int:
-    """Reprocess already-downloaded PDFs lacking extracted_text locally without external HTTP calls."""
+    """Reprocess already-downloaded attachments lacking extracted_text locally without external HTTP calls."""
     source_info = adapter.source_info
     storage_root = config.storage_dir.resolve()
     try:
@@ -457,7 +468,7 @@ def retry_failed_pdf_extractions(
                 return 0
 
             source_id = source_status[0]
-            pending_tasks = load_pending_pdf_extractions(
+            pending_tasks = load_pending_extractions(
                 conn,
                 source_id=source_id,
                 max_extract_attempts=config.max_extract_attempts,
@@ -490,14 +501,12 @@ def retry_failed_pdf_extractions(
                 print(json.dumps(preview, ensure_ascii=False, indent=2))
                 return 0
 
-            extracted_count = 0
-            failed_count = 0
-            skipped_max_attempts = 0
+            extraction = RunSummary(source_id, 0, "completed", None)
 
             for task in pending_tasks:
                 att = task.attachment
                 if not att.can_retry_extraction(config.max_extract_attempts):
-                    skipped_max_attempts += 1
+                    extraction.record_extraction(att.candidate.file_ext, "skipped_max_attempts")
                     continue
 
                 assert att.storage_key is not None and att.file_hash is not None
@@ -516,15 +525,15 @@ def retry_failed_pdf_extractions(
                         notice_attachment_id=att.attachment_id,
                         target_title=att.candidate.original_name or task.notice_title,
                         target_url=att.candidate.source_url,
-                        reason="Local downloaded PDF is missing or failed SHA-256 verification on disk",
+                        reason="Local downloaded attachment is missing or failed SHA-256 verification on disk",
                     )
                     conn.commit()
-                    failed_count += 1
+                    extraction.record_extraction(att.candidate.file_ext, "failed")
                     continue
 
                 try:
-                    extracted = extract_pdf_text(local_path)
-                except PdfTextExtractionError as exc:
+                    extracted = _read_attachment_text(local_path, att.candidate.file_ext)
+                except (PdfTextExtractionError, DocumentTextExtractionError) as exc:
                     conn.rollback()
                     record_failure(
                         conn,
@@ -538,7 +547,7 @@ def retry_failed_pdf_extractions(
                         reason=str(exc),
                     )
                     conn.commit()
-                    failed_count += 1
+                    extraction.record_extraction(att.candidate.file_ext, "failed")
                     continue
 
                 extracted_at = datetime.now(timezone.utc)
@@ -550,7 +559,7 @@ def retry_failed_pdf_extractions(
                         extracted_at=extracted_at,
                     )
                     conn.commit()
-                    extracted_count += 1
+                    extraction.record_extraction(att.candidate.file_ext, "extracted")
                 except Exception as exc:
                     _record_extract_db_failure_best_effort(
                         config,
@@ -576,9 +585,10 @@ def retry_failed_pdf_extractions(
                         "source_key": source_info.source_key or args.source,
                         "source_id": source_id,
                         "attachments_scanned": len(pending_tasks),
-                        "pdf_text_extracted": extracted_count,
-                        "pdf_text_failed": failed_count,
-                        "pdf_text_skipped_max_attempts": skipped_max_attempts,
+                        "pdf_text_extracted": extraction.pdf_text_extracted,
+                        "pdf_text_failed": extraction.pdf_text_failed,
+                        "pdf_text_skipped_max_attempts": extraction.pdf_text_skipped_max_attempts,
+                        "document_text": extraction.document_text,
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -622,7 +632,7 @@ def run_collection(
 
     # Standalone local text-extraction retry mode (0 external HTTP requests)
     if args.retry_extract:
-        return retry_failed_pdf_extractions(config, args, adapter=active_adapter)
+        return retry_failed_extractions(config, args, adapter=active_adapter)
 
     # Gate 1: Site terms-of-use check (separate from robots.txt; blocks before any HTTP/DB call)
     if source_info.terms_status != "confirmed" and not (args.confirm_terms or args.download_only):
@@ -908,10 +918,9 @@ def run_collection(
 
                             if (
                                 not args.no_extract_pdf
-                                and att_task.candidate.kind == "file"
-                                and att_task.candidate.file_ext == "pdf"
+                                and att_task.is_extractable
                             ):
-                                _extract_pdf_for_attachment(
+                                _extract_attachment_text(
                                     config,
                                     conn,
                                     source_id=source_id,
@@ -1004,10 +1013,9 @@ def run_collection(
                                 extracted_pair = None
                                 if (
                                     not args.no_extract_pdf
-                                    and att_task.candidate.kind == "file"
-                                    and att_task.candidate.file_ext == "pdf"
+                                    and att_task.is_extractable
                                 ):
-                                    extracted_pair = _extract_pdf_for_attachment(
+                                    extracted_pair = _extract_attachment_text(
                                         config,
                                         conn,
                                         source_id=source_id,
@@ -1098,8 +1106,8 @@ def run_collection(
                                 if not args.no_extract_pdf and att_task.can_retry_extraction(
                                     config.max_extract_attempts
                                 ):
-                                    summary.pdf_text_retried += 1
-                                    extracted_pair = _extract_pdf_for_attachment(
+                                    summary.record_extraction(att_task.candidate.file_ext, "retried")
+                                    extracted_pair = _extract_attachment_text(
                                         config,
                                         conn,
                                         source_id=source_id,
@@ -1140,11 +1148,11 @@ def run_collection(
                                         )
                                 elif (
                                     not args.no_extract_pdf
-                                    and att_task.is_extractable_pdf
+                                    and att_task.is_extractable
                                     and att_task.extracted_text is None
                                     and att_task.extract_failures_count >= config.max_extract_attempts
                                 ):
-                                    summary.pdf_text_skipped_max_attempts += 1
+                                    summary.record_extraction(att_task.candidate.file_ext, "skipped_max_attempts")
                                 refreshed_tasks.append(refreshed_att)
 
                         if updated_blobs:
@@ -1161,11 +1169,8 @@ def run_collection(
                             summary.changed_count += 1
                             if not args.no_extract_pdf:
                                 for new_att_task, blob_info in changed_targets:
-                                    if (
-                                        new_att_task.candidate.kind == "file"
-                                        and new_att_task.candidate.file_ext == "pdf"
-                                    ):
-                                        _extract_pdf_for_attachment(
+                                    if new_att_task.is_extractable:
+                                        _extract_attachment_text(
                                             config,
                                             conn,
                                             source_id=source_id,
@@ -1210,6 +1215,7 @@ def run_collection(
                                 "pdf_text_failed": summary.pdf_text_failed,
                                 "pdf_text_retried": summary.pdf_text_retried,
                                 "pdf_text_skipped_max_attempts": summary.pdf_text_skipped_max_attempts,
+                                "document_text": summary.document_text,
                             },
                             ensure_ascii=False,
                             indent=2,
@@ -1249,6 +1255,7 @@ def run_collection(
                             "pdf_text_failed": summary.pdf_text_failed,
                             "pdf_text_retried": summary.pdf_text_retried,
                             "pdf_text_skipped_max_attempts": summary.pdf_text_skipped_max_attempts,
+                            "document_text": summary.document_text,
                         },
                         ensure_ascii=False,
                         indent=2,

@@ -20,7 +20,7 @@
 1. **이용 조건 확인 (`terms_status`):**
    - `confirmed`: 이용약관·저작권(공공누리 등) 확인이 끝난 사이트.
    - `conditional` / `unverified`: 이용 조건이 확정되지 않은 사이트. **기본 실행에서는 외부 요청을 보내지 않고 즉시 중단(종료 코드 3)**합니다. (`seoul_youth`는 `conditional`로 차단 유지)
-   - `--download-only`: 활성 출처의 공고 및 첨부 원본을 수집하고 파일 위치를 DB에 기록합니다. 이용 조건 상태를 갱신하지 않으며 PDF 텍스트 추출은 생략합니다. `--limit`은 공고 수를 제한합니다.
+   - `--download-only`: 활성 출처의 공고 및 첨부 원본을 수집하고 파일 위치를 DB에 기록합니다. 이용 조건 상태를 갱신하지 않으며 첨부 텍스트 추출은 생략합니다. `--limit`은 공고 수를 제한합니다.
 2. **비활성 출처 보호 (`sources.is_active = false` 및 `default_active = false`):**
    - DB에 등록된 출처가 비활성 상태이거나, DB에 아직 등록되지 않은 후보 출처의 기본 설정이 비활성(`default_active=false`)이면 일반 실행과 `--dry-run` 모두 외부 요청을 보내지 않고 즉시 중단(종료 코드 4)합니다. 활성 상태 조회 자체가 DB 오류로 실패한 경우에도 외부 요청 없이 중단(종료 코드 2)합니다.
    - `seoul_campustown`, `gh_purchase_rent`, `gh_rent_house`는 팀 채택 및 자료 이용 범위 확인 전까지 기본 설정에서 비활성(`default_active=false`) 상태로 유지됩니다.
@@ -38,12 +38,12 @@
 - **다운로드 vs 텍스트 추출 상태·재시도 분리 및 오류 구분:**
   - 정상 빈 목록(`found_count=0`, `status='completed'`) / 목록 구조 파싱 실패(`ListParseError`, `status='failed'`, `found_count=NULL`) / 상세 요청 전체 실패(`status='failed'`)를 구분합니다.
   - 파일 다운로드(`download_status`, `download_attempts`, 상한 `COLLECTOR_MAX_ATTACHMENT_ATTEMPTS=3`)와 텍스트 추출(`extracted_text` 및 `crawl_failures.stage='extract_text'` 건수 기반 `extract_status`, 상한 `COLLECTOR_MAX_EXTRACT_ATTEMPTS=3`)을 분리 관리합니다.
-  - 다운로드가 이미 성공한 PDF의 텍스트 추출이 일시적으로 실패했거나 `--no-extract-pdf`로 건너뛴 경우, 다음 재실행 시 또는 외부 요청 없는 로컬 재처리 모드(`--retry-extract`)로 `download_attempts`를 늘리거나 새 공고 버전을 만들지 않고 텍스트만 제한 횟수 안에서 재추출할 수 있습니다.
+  - 다운로드가 끝난 지원 문서는 `--retry-extract`로 외부 요청 없이 다시 읽을 수 있습니다. 다운로드 횟수와 공고 버전은 유지됩니다. `--no-extract-pdf`는 이름을 그대로 유지하며 PDF와 지원 문서의 텍스트 추출을 모두 건너뜁니다.
   - 다운로드 성공 후 텍스트 결과를 DB에 기록하다 DB 오류가 발생하면, `download_status='downloaded'`를 유지해 다운로드 실패(`download_file`)와 구분하고 `extract_text` 오류와 함께 해당 `crawl_runs`를 `failed`로 마감(종료 코드 1)합니다.
   - 실행 중 DB 오류나 예기치 못한 예외가 나더라도 복구 연결로 `crawl_runs`를 `failed`로 마감해 `running` 상태에 방치되지 않도록 처리합니다.
-- **추출 AI 담당자와의 협의 필요 항목 (HWPX · OCR · `extracted_text` 저장 담당):**
-  - V2 주석 기준 `notice_attachments.extracted_text`는 추출 AI(3번)가 채우는 컬럼입니다. 현재 수집기는 API 연동 확인 편의를 위해 텍스트 PDF에 한해 추출 및 재추출(`--retry-extract`)을 지원하되 `--no-extract-pdf`로 끌 수 있습니다.
-  - **HWP/HWPX 파싱, 스캔 PDF OCR 처리, 그리고 최종적으로 수집기와 추출 AI 중 어느 쪽이 `notice_attachments.extracted_text`를 저장할지**는 추출 AI 담당자(3번)와의 협의 사항으로 남겨 둡니다.
+- **지원 문서:** 텍스트 PDF, DOCX, HWPX, 보호되지 않은 HWP 5 본문의 글을 기존 `notice_attachments.extracted_text` 칸에 저장합니다. DOCX·HWPX·HWP 작업 건수는 실행 결과의 `document_text`에서 확인할 수 있습니다.
+  - DOC와 OCR은 후속 범위입니다. 문서 속 이미지와 원본 문서의 시각적인 배치는 텍스트에 포함되지 않습니다.
+  - 이 기능의 팀 내 최종 저장 담당과 분석기 연동을 확인해야 합니다. 현재 V2 주석에는 추출 AI(3번)가 이 칸을 채우는 것으로 적혀 있습니다.
 
 ## 보안 패치 반영 의존성 (`requirements.txt`)
 
@@ -121,4 +121,4 @@ unset COMPOSE_PROJECT_NAME MORPH_DB_PORT MORPH_API_PORT
 
 - 팀 채택·자료 이용 범위 확인 완료된 후보 사이트의 DB 활성화(`sources.is_active = true`) 및 `terms_status` 갱신
 - `crawl_jobs` 기반 자동 스케줄링 및 작업 큐(`FOR UPDATE SKIP LOCKED`)
-- `collection_rules` DB 규칙 버전 연동 및 HWP/HWPX 텍스트 추출 연계
+- `collection_rules` DB 규칙 버전 연동

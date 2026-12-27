@@ -102,3 +102,11 @@ class RunSummary:
     pdf_text_failed: int = 0
     pdf_text_retried: int = 0
     pdf_text_skipped_max_attempts: int = 0
+    document_text: dict[str, int] = field(default_factory=dict)
+
+    def record_extraction(self, extension: str | None, outcome: str) -> None:
+        if extension == "pdf":
+            metric = f"pdf_text_{outcome}"
+            setattr(self, metric, getattr(self, metric) + 1)
+        else:
+            self.document_text[outcome] = self.document_text.get(outcome, 0) + 1

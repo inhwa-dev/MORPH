@@ -32,6 +32,7 @@ from morph_collector.repository import (
     upsert_source,
 )
 from morph_collector.sources.base import ListParseError
+from test_document_extractor import document_bytes
 from test_parser_and_hash import build_minimal_pdf
 
 pytestmark = pytest.mark.skipif(
@@ -1262,6 +1263,41 @@ def test_extraction_failure_reprocessed_on_rerun_and_bounded_by_max_extract_atte
     finally:
         _cleanup_synthetic_source(cfg.dsn(), list_url_recover)
         _cleanup_synthetic_source(cfg.dsn(), list_url_bounded)
+
+
+@pytest.mark.parametrize("extension", ["docx", "hwpx"])
+def test_download_only_then_extract_document_into_db(tmp_path: Path, capsys, extension: str) -> None:
+    cfg = _make_config(tmp_path)
+    list_url = f"https://synthetic-e2e.invalid/{extension}"
+    file_url = f"https://synthetic-e2e.invalid/files/notice.{extension}"
+    adapter = _ConfigurableSyntheticAdapter(
+        list_url,
+        attachments=[AttachmentCandidate("file", None, f"notice.{extension}", extension, file_url)],
+    )
+    client = _ScriptedClient(
+        robots_result=RobotsCheckResult(
+            datetime.now(timezone.utc), "allowed", 200, "https://synthetic-e2e.invalid/robots.txt"
+        ),
+        blob_responses={file_url: document_bytes(tmp_path / f"source.{extension}", extension)},
+    )
+    query = """
+        SELECT a.extracted_text, a.download_attempts
+        FROM notice_attachments a JOIN notice_versions v ON v.id = a.notice_version_id
+        JOIN notices n ON n.id = v.notice_id JOIN sources s ON s.id = n.source_id
+        WHERE s.list_url = %s
+    """
+    try:
+        assert run_collection(cfg, parse_args(["--download-only", "--limit", "1"]), adapter=adapter, client=client) == 0
+        capsys.readouterr()
+        with psycopg.connect(cfg.dsn()) as conn:
+            assert conn.execute(query, (list_url,)).fetchall() == [(None, 1)]
+
+        assert run_collection(cfg, parse_args(["--retry-extract", "--limit", "1"]), adapter=adapter) == 0
+        assert json.loads(capsys.readouterr().out)["document_text"] == {"extracted": 1}
+        with psycopg.connect(cfg.dsn()) as conn:
+            assert conn.execute(query, (list_url,)).fetchall() == [("신청 마감 2026-12-31 18:00", 1)]
+    finally:
+        _cleanup_synthetic_source(cfg.dsn(), list_url)
 
 
 def test_standalone_retry_extract_reprocesses_locally_without_http_and_separates_download_state(

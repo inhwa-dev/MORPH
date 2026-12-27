@@ -8,6 +8,7 @@ from pathlib import Path
 
 import psycopg
 
+from morph_collector.document_extractor import EXTRACTABLE_EXTENSIONS
 from morph_collector.hash_util import sha256_file
 from morph_collector.models import AttachmentCandidate, NoticeCandidate, SourceInfo
 
@@ -27,13 +28,13 @@ class StoredAttachmentTask:
     extract_failures_count: int = 0
 
     @property
-    def is_extractable_pdf(self) -> bool:
-        return self.candidate.kind == "file" and self.candidate.file_ext == "pdf"
+    def is_extractable(self) -> bool:
+        return self.candidate.kind == "file" and self.candidate.file_ext in EXTRACTABLE_EXTENSIONS
 
     @property
     def extract_status(self) -> str:
         """Separate text extraction status derived without modifying V2 schema."""
-        if not self.is_extractable_pdf:
+        if not self.is_extractable:
             return "not_applicable"
         if self.extracted_text is not None and self.text_extracted_at is not None:
             return "extracted"
@@ -43,14 +44,14 @@ class StoredAttachmentTask:
 
     @property
     def extract_attempts(self) -> int:
-        if not self.is_extractable_pdf:
+        if not self.is_extractable:
             return 0
         return self.extract_failures_count + (1 if self.extract_status == "extracted" else 0)
 
     def can_retry_extraction(self, max_extract_attempts: int) -> bool:
         return (
             self.download_status == "downloaded"
-            and self.is_extractable_pdf
+            and self.is_extractable
             and self.extract_status in ("pending", "failed")
             and self.extract_failures_count < max_extract_attempts
         )
@@ -359,14 +360,14 @@ def _load_existing_attachments(
     return tasks
 
 
-def load_pending_pdf_extractions(
+def load_pending_extractions(
     conn: psycopg.Connection,
     *,
     source_id: int | None = None,
     max_extract_attempts: int | None = None,
     limit: int = 50,
 ) -> list[PendingExtractionTask]:
-    """Load already-downloaded PDF attachments that still lack extracted_text.
+    """Load already-downloaded supported attachments that still lack extracted_text.
 
     When max_extract_attempts is provided, eligible attachments (below max_extract_attempts)
     are ordered ahead of already-exhausted ones so exhausted scanned PDFs cannot starve retries.
@@ -375,12 +376,12 @@ def load_pending_pdf_extractions(
     where_clause = """
         WHERE na.download_status = 'downloaded'
           AND na.kind = 'file'
-          AND na.file_ext = 'pdf'
+          AND na.file_ext = ANY(%s)
           AND na.extracted_text IS NULL
           AND na.storage_key IS NOT NULL
           AND na.file_hash IS NOT NULL
     """
-    params: list[object] = []
+    params: list[object] = [list(EXTRACTABLE_EXTENSIONS)]
     if source_id is not None:
         where_clause += "  AND n.source_id = %s\n"
         params.append(source_id)

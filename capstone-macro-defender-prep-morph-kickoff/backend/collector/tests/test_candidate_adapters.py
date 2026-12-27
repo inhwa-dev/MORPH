@@ -300,7 +300,7 @@ def test_registry_includes_candidate_sites_as_default_inactive(
 
     ct = get_adapter("seoul_campustown")
     assert ct.source_info.default_active is False
-    assert ct.source_info.terms_status == "conditional"
+    assert ct.source_info.terms_status == "site_policy_silent"
 
     gh_p = get_adapter("gh_purchase_rent")
     assert gh_p.source_info.default_active is False
@@ -329,13 +329,13 @@ def test_candidate_sites_blocked_by_default_with_zero_http_calls(
 
     for key in ("seoul_campustown", "gh_purchase_rent", "gh_rent_house"):
         spy1 = _SpyClient()
-        # Gate 1 blocks unconfirmed terms (exit 3) without any HTTP call
+        # Reviewed campus source is still inactive; the other sources await terms review.
         rc1 = run_collection(
             _make_config(tmp_path),
             parse_args(["--source", key, "--limit", "1", "--dry-run"]),
             client=spy1,
         )
-        assert rc1 == 3
+        assert rc1 == (4 if key == "seoul_campustown" else 3)
         assert spy1.robots_calls == []
         assert spy1.get_calls == []
 

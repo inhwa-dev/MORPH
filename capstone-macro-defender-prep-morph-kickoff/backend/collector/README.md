@@ -16,6 +16,7 @@
 | 저장 전에 공고가 어떻게 읽히는지 보기 | `--dry-run` | 사이트에서 공고 정보를 읽고 화면에 출력합니다. 이 모드에는 신규 DB 저장과 첨부 다운로드가 없습니다. |
 | 등록된 사이트와 검토 상태 보기 | `--list-sources` | 수집기에서 사용할 사이트 이름을 표시합니다. 외부 사이트에 접속하지 않습니다. |
 | 첨부 원본이 필요 없는 본문 수집 | `--no-download` | 본문과 첨부의 이름·주소 같은 정보만 저장합니다. |
+| 관심 공고를 찾아 분석 요청까지 보내기 | `--keyword` + `--analysis-api` | 목록 제목에서 관심 단어가 모두 포함된 공고를 저장한 뒤 기존 분석 API에 요청을 넣습니다. |
 
 ### 2. 내 PC에서 DB와 수집기 준비
 
@@ -36,10 +37,11 @@ Flyway가 `status code 0`으로 끝나면 DB 준비가 완료된 상태입니다
 
 - `--terms-no-prohibition`은 **약관을 검토한 사람이 이번 실행의 결과를 직접 지정**하는 옵션입니다. 적용 범위가 불명확하면 팀 기록에 확인이 필요한 항목을 남깁니다.
 - 출처가 기본 비활성 상태라면, 검토가 끝난 출처를 담당자가 먼저 로컬 DB의 `sources`에 활성 상태로 등록해야 합니다. `--list-sources`에서 `source_key`, `list_url`, `default_active`를 확인할 수 있습니다.
-- 아래는 서울캠퍼스타운 공고 번호 `2977`을 넣은 **명령 형식 예시**입니다. 서울캠퍼스타운의 이용 범위는 아직 확인 중입니다. 팀에서 검토하고 활성화한 출처의 이름과 공고 번호로 바꿔 실행하세요.
+- 서울캠퍼스타운에는 사이트에서 명시적인 수집 금지 조항을 확인하지 못한 경우 팀 기준에 따라 로컬 수집과 분석을 허용하는 `site_policy_silent` 상태를 기록했습니다. 시작 전 로컬 DB 출처 활성화가 필요합니다. 기관 이용허락과 서버·외부 AI 사용 범위는 별도입니다.
+- 아래는 서울캠퍼스타운 공고 번호 `2977`을 한 건 수집하는 예시입니다.
 
 ```sh
-docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml run --rm collector --source seoul_campustown --notice-id 2977 --limit 1 --terms-no-prohibition
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml run --rm collector --source seoul_campustown --notice-id 2977 --limit 1
 ```
 
 명령 끝에 `--dry-run`을 붙이면 미리 보기, `--download-only`를 붙이면 원본만 저장합니다. 이미 받은 파일만 처리하려면 `--notice-id 2977`을 빼고 `--retry-extract`를 붙입니다. 이때 `--limit 1`은 공고 번호가 아닌 **처리할 첨부 수**를 제한합니다. `--retry-extract --dry-run`을 함께 쓰면 처리할 첨부를 먼저 볼 수 있습니다.
@@ -70,6 +72,15 @@ RETURNING id, is_active;
 - `[BLOCKED]`가 뜨면 약관 검토 결과나 robots.txt 상태를, `[SKIPPED]`가 뜨면 출처 활성 여부를 확인합니다.
 - 마감일을 확인하려면 서비스 API에서 공고의 `notice_version_id`로 분석을 요청하고 분석기를 실행합니다. 로컬 테스트에서는 `python runner.py --once --extractor regex`를 쓰면 외부 AI 호출 없이 결과를 확인할 수 있습니다. [분석 요청과 조회](../service-api/README.md) · [분석기 실행 방법](../runner/README.md)
 
+관심 공고를 골라 분석 요청까지 보내려면 같은 Compose 프로젝트에서 API를 먼저 켠 뒤 아래 명령을 실행합니다. 아래 예시는 제목에 **입주기업**과 **모집**이 모두 들어간 공고를 최대 2건 찾습니다. 특정 번호만 확인하려면 두 `--keyword` 옵션을 `--notice-id 2977`로 바꾸세요.
+
+```sh
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml up -d --build api
+docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml run --rm collector --source seoul_campustown --keyword 입주기업 --keyword 모집 --limit 2 --analysis-api http://api:8080
+```
+
+`analysis_requests`에서 분석 요청 결과를 확인하세요. `requested`가 나온 공고는 분석기 대기열에서 처리합니다. 지원 첨부의 텍스트나 원본 파일이 빠진 공고는 `waiting_for_attachments`로 표시됩니다. 완료된 공고 버전은 다시 요청할 필요가 없습니다. 이 명령은 목록을 한 번 탐색하므로, 주기 실행을 연결할 때는 같은 출처의 실행이 겹치지 않도록 구성합니다. 관심 조건을 저장하는 화면은 별도 연결이 필요합니다.
+
 작업이 끝나면 아래 명령으로 컨테이너를 종료합니다. DB와 첨부파일은 그대로 보관됩니다.
 
 ```sh
@@ -93,9 +104,9 @@ docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yam
 
 1. **약관 검토 (`terms_status`):**
    - 검토한 URL, 확인 날짜, 수집·보관·텍스트 처리 범위를 작업 기록에 남깁니다. 금지 조항이 없다고 확인한 출처는 `no_prohibition`으로 등록할 수 있습니다. 한 번만 실행할 때는 출처 설정 변경 없이 `--terms-no-prohibition`으로 이번 검토 결과를 지정합니다. 기존 `confirmed` 출처도 실행할 수 있습니다.
-   - `prohibited`는 금지 조항이 있는 출처입니다. 플래그를 주어도 중단합니다. `conditional` 및 `unverified`는 검토 결과가 기록되기 전까지 중단합니다. 약관 검토는 담당자가 직접 수행합니다.
+   - `site_policy_silent`는 사이트에 명시적인 금지 조항을 찾지 못해 팀 기준으로 좁은 로컬 이용을 진행하는 출처에 사용합니다. `prohibited`는 금지 조항이 있는 출처이며 플래그를 주어도 중단합니다. `conditional` 및 `unverified`는 검토 결과가 기록되기 전까지 중단합니다.
    - `--download-only`에도 같은 검사를 적용합니다. 이 모드는 원본과 파일 위치만 저장합니다. `--retry-extract`는 약관 검토 결과와 활성 출처의 DB에 기록된 `robots.txt` 허용 상태를 확인한 뒤, 이미 저장한 파일을 외부 접속 없이 처리합니다.
-   - 서버 운영·공유 및 외부 AI 전송은 실제 이용 범위를 따로 확인합니다. 수집기가 분석기를 자동 실행하지는 않습니다.
+   - 서버 운영·공유 및 외부 AI 전송은 이용 범위를 따로 확인합니다. `--analysis-api`는 공고 버전 번호로 분석을 요청하고, 실행 중인 분석기가 마감일을 계산합니다.
 2. **비활성 출처 보호 (`sources.is_active = false` 및 `default_active = false`):**
    - DB에 등록된 출처가 비활성 상태이거나, DB에 아직 등록되지 않은 후보 출처의 기본 설정이 비활성(`default_active=false`)이면 일반 실행과 `--dry-run` 모두 외부 요청을 보내지 않고 즉시 중단(종료 코드 4)합니다. 활성 상태 조회 자체가 DB 오류로 실패한 경우에도 외부 요청 없이 중단(종료 코드 2)합니다.
    - `seoul_campustown`, `gh_purchase_rent`, `gh_rent_house`는 팀 채택 및 자료 이용 범위 확인 전까지 기본 설정에서 비활성(`default_active=false`) 상태로 유지됩니다.

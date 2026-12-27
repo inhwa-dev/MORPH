@@ -4,15 +4,18 @@ import argparse
 import json
 import sys
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import psycopg
+import requests
 
 from morph_collector.config import CollectorConfig
-from morph_collector.hash_util import sha256_bytes, sha256_file
+from morph_collector.hash_util import normalize_text, sha256_bytes, sha256_file
 from morph_collector.http_client import InvalidAttachmentContentError, PoliteHttpClient
 from morph_collector.models import AttachmentCandidate, ListItem, NoticeCandidate, RunSummary
 from morph_collector.document_extractor import (
     DOCUMENT_EXTENSIONS,
+    EXTRACTABLE_EXTENSIONS,
     DocumentTextExtractionError,
     extract_document_text,
 )
@@ -73,6 +76,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="특정 공고 ID만 지정해 수집할 때 쉼표로 입력 (예: 2612010003,2608270014)",
     )
     parser.add_argument(
+        "--keyword",
+        action="append",
+        default=[],
+        help="목록 제목에 포함할 관심 단어 (여러 번 지정하면 모든 단어가 포함된 제목만 선택)",
+    )
+    parser.add_argument(
+        "--analysis-api",
+        help="정상 저장한 공고의 분석을 요청할 서비스 API 주소 (예: http://api:8080)",
+    )
+    parser.add_argument(
         "--pst-sn",
         type=str,
         default="",
@@ -120,6 +133,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="기관 약관을 검토해 이번 실행의 수집·보관·텍스트 처리 범위를 금지하는 조항이 없음을 기록",
     )
     args = parser.parse_args(argv)
+    args.keyword = [normalize_text(keyword).casefold() for keyword in args.keyword]
+    if any(not keyword for keyword in args.keyword):
+        parser.error("--keyword must not be blank")
+    if args.keyword and (args.notice_id or args.pst_sn):
+        parser.error("--keyword cannot be combined with --notice-id or --pst-sn")
     if args.download_only:
         if args.no_download or args.dry_run or args.retry_extract:
             parser.error("--download-only cannot be combined with --no-download, --dry-run, or --retry-extract")
@@ -130,6 +148,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--scan-limit must be between 1 and 20")
     if args.retry_extract and args.no_extract_pdf:
         parser.error("--retry-extract cannot be combined with --no-extract-pdf")
+    if args.analysis_api and (args.no_download or args.no_extract_pdf or args.dry_run or args.retry_extract):
+        parser.error("--analysis-api is available only for normal collection with text extraction")
+    if args.analysis_api:
+        try:
+            api = urlsplit(args.analysis_api)
+            if api.scheme not in ("http", "https") or not api.hostname or api.username or api.password or api.query or api.fragment:
+                raise ValueError
+        except ValueError:
+            parser.error("--analysis-api must be an HTTP or HTTPS service URL without credentials, a query, or a fragment")
     return args
 
 
@@ -179,6 +206,11 @@ def _select_candidates(
     all_items = adapter.parse_list_html(list_html)
     if not all_items:
         return 0, []
+    if args.keyword:
+        all_items = [
+            item for item in all_items
+            if all(keyword in normalize_text(item.title).casefold() for keyword in args.keyword)
+        ]
 
     if not args.require_pdf:
         selected_items = all_items[: args.limit]
@@ -647,7 +679,7 @@ def run_collection(
         return 3
     if args.terms_no_prohibition:
         terms_status = "no_prohibition"
-    if terms_status not in ("no_prohibition", "confirmed"):
+    if terms_status not in ("no_prohibition", "confirmed", "site_policy_silent"):
         print(
             f"[BLOCKED] '{source_info.organization_name} / {source_info.board_name}'의 약관 검토 결과가 "
             f"확정되지 않았습니다 (terms_status={terms_status}). "
@@ -843,6 +875,7 @@ def run_collection(
 
                 detail_attempted = len(fetched)
                 detail_succeeded = 0
+                analysis_versions = []
 
                 for item, candidate, fetch_err in fetched:
                     if fetch_err is not None or candidate is None:
@@ -867,6 +900,7 @@ def run_collection(
                         candidate=candidate,
                     )
                     conn.commit()
+                    version_id = save_res.notice_version_id
 
                     if save_res.outcome == "new":
                         summary.new_count += 1
@@ -1179,6 +1213,7 @@ def run_collection(
                                 updated_blobs=updated_blobs,
                             )
                             conn.commit()
+                            version_id = new_ver_res.notice_version_id
                             summary.unchanged_count = max(0, summary.unchanged_count - 1)
                             summary.changed_count += 1
                             if not args.no_extract_pdf:
@@ -1195,6 +1230,9 @@ def run_collection(
                                             local_path=blob_info.local_path,
                                             summary=summary,
                                         )
+
+                    if args.analysis_api:
+                        analysis_versions.append(version_id)
 
                 # Distinguish total detail fetch failure from partial/normal completion
                 if detail_attempted > 0 and detail_succeeded == 0:
@@ -1249,6 +1287,47 @@ def run_collection(
                 )
                 conn.commit()
 
+                analysis_requests = []
+                analysis_failed = False
+                for version_id in dict.fromkeys(analysis_versions):
+                    with conn.transaction():
+                        pending = conn.execute(
+                            """SELECT 1 FROM notice_attachments
+                               WHERE notice_version_id = %s AND kind = 'file'
+                                 AND (download_status <> 'downloaded'
+                                      OR (file_ext = ANY(%s) AND extracted_text IS NULL))
+                               LIMIT 1""",
+                            (version_id, list(EXTRACTABLE_EXTENSIONS)),
+                        ).fetchone()
+                        existing = conn.execute(
+                            """SELECT id FROM extraction_runs
+                               WHERE notice_version_id = %s AND status = 'completed'
+                               ORDER BY id DESC LIMIT 1""",
+                            (version_id,),
+                        ).fetchone()
+                    if pending:
+                        analysis_requests.append({"version_id": version_id, "status": "waiting_for_attachments"})
+                        continue
+                    if existing:
+                        analysis_requests.append({"version_id": version_id, "status": "already_completed"})
+                        continue
+                    try:
+                        response = requests.post(
+                            f"{args.analysis_api.rstrip('/')}/runs",
+                            json={"task_id": "notice_reading", "notice_version_id": version_id},
+                            timeout=10,
+                            allow_redirects=False,
+                        )
+                        if response.status_code not in (200, 201):
+                            raise requests.RequestException(f"HTTP {response.status_code}")
+                        run_id = response.json()["extraction_run_id"]
+                        if not isinstance(run_id, int):
+                            raise ValueError("Analysis API did not return a numeric run ID")
+                        analysis_requests.append({"version_id": version_id, "run_id": run_id, "status": "requested"})
+                    except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
+                        analysis_failed = True
+                        analysis_requests.append({"version_id": version_id, "status": "failed", "reason": str(exc)})
+
                 print(
                     json.dumps(
                         {
@@ -1270,12 +1349,13 @@ def run_collection(
                             "pdf_text_retried": summary.pdf_text_retried,
                             "pdf_text_skipped_max_attempts": summary.pdf_text_skipped_max_attempts,
                             "document_text": summary.document_text,
+                            **({"analysis_requests": analysis_requests} if args.analysis_api else {}),
                         },
                         ensure_ascii=False,
                         indent=2,
                     )
                 )
-                return 0
+                return 1 if analysis_failed else 0
             except Exception as exc:
                 _finalize_failed_run(config, conn, summary)
                 print(f"[ERROR] 수집 실행 중 예외 발생 (crawl_run_id={crawl_run_id}): {exc}", file=sys.stderr)

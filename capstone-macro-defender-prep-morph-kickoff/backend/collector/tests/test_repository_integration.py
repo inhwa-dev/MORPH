@@ -1314,6 +1314,51 @@ def test_download_only_then_extract_document_into_db(tmp_path: Path, capsys, ext
         _cleanup_synthetic_source(cfg.dsn(), list_url)
 
 
+def test_interest_filter_requests_analysis_for_saved_version(tmp_path: Path, capsys, monkeypatch) -> None:
+    cfg = _make_config(tmp_path)
+    list_url = "https://synthetic-e2e.invalid/interest-analysis"
+    adapter = _ConfigurableSyntheticAdapter(list_url)
+    client = _ScriptedClient(
+        robots_result=RobotsCheckResult(
+            datetime.now(timezone.utc), "allowed", 200, "https://synthetic-e2e.invalid/robots.txt"
+        )
+    )
+    args = parse_args(["--keyword", "합성", "--analysis-api", "http://api:8080", "--limit", "1"])
+    calls = []
+
+    class Response:
+        status_code = 201
+
+        def json(self):
+            return {"extraction_run_id": 123}
+
+    def post(url, *, json, timeout, allow_redirects):
+        calls.append((url, json))
+        return Response()
+
+    monkeypatch.setattr("morph_collector.main.requests.post", post)
+    try:
+        excluded = parse_args(["--keyword", "없는 단어", "--analysis-api", "http://api:8080"])
+        assert run_collection(cfg, excluded, adapter=adapter, client=client) == 0
+        assert json.loads(capsys.readouterr().out)["analysis_requests"] == []
+        assert calls == []
+
+        assert run_collection(cfg, args, adapter=adapter, client=client) == 0
+        requests_sent = json.loads(capsys.readouterr().out)["analysis_requests"]
+        with psycopg.connect(cfg.dsn()) as conn:
+            version_id = conn.execute(
+                """SELECT v.id FROM notice_versions v JOIN notices n ON n.id = v.notice_id
+                   JOIN sources s ON s.id = n.source_id WHERE s.list_url = %s""",
+                (list_url,),
+            ).fetchone()[0]
+        assert calls == [("http://api:8080/runs", {
+            "task_id": "notice_reading", "notice_version_id": version_id,
+        })]
+        assert requests_sent == [{"version_id": version_id, "run_id": 123, "status": "requested"}]
+    finally:
+        _cleanup_synthetic_source(cfg.dsn(), list_url)
+
+
 def test_standalone_retry_extract_reprocesses_locally_without_http_and_separates_download_state(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

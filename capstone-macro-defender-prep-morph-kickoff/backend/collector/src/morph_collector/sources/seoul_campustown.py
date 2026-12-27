@@ -25,11 +25,12 @@ SEOUL_CAMPUSTOWN_SOURCE = SourceInfo(
     organization_name="서울특별시 캠퍼스타운",
     board_name="캠타프로그램 (대학별 청년 창업·교육 모집)",
     list_url=SEOUL_CAMPUSTOWN_LIST_URL,
-    terms_status="conditional",
+    terms_status="site_policy_silent",
     terms_note=(
-        "robots.txt 200 OK 허용. 단, 상세 페이지 공공누리(KOGL) 마크 미부착"
-        "(서울시 저작권 정책상 미부착 자료 사전 협의 필요, 영리·제3자 재배포 금지). "
-        "팀 채택 및 이용 범위 확인 전 기본 설정 비활성(default_active=false) 유지."
+        "포털에서 명시적인 자동 수집 금지 조항이 확인되지 않아 팀 기준에 따라 "
+        "로컬 자동 수집·보관·분석을 진행할 수 있는 출처로 등록. "
+        "첨부의 공공누리 미표시와 서울시 정책의 사전 협의 안내는 확인됨. "
+        "기관의 이용허락을 받은 상태로 기록하지 않으며, 실행 전 출처 활성화와 robots 검사가 필요."
     ),
     policy_url="https://www.seoul.go.kr/helper/copyright.do",
     allowed_origins=(SEOUL_CAMPUSTOWN_BASE_URL,),

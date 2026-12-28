@@ -2,7 +2,8 @@
 
 역할 4가 수집 → 문서 읽기 → 검증 → 검토 결과 저장 → 교정 기억 조회·적용의 호출 순서를 연결합니다. 화면에서 시작한 요청과 결과에 같은 `run_id`를 붙입니다.
 
-이 폴더의 **분석 실행기**(`runner.py`)는 그중 "분석 요청 → 추출 AI 호출 → 결과 저장"을 잇습니다.
+- **분석 실행기**(`runner.py`): "분석 요청 → 추출 AI 호출 → 결과 저장"을 잇습니다.
+- **교정 지침 연결**(`correction.py`): "틀림 검토 → 지침 후보 → 검증 → 상태 변경"을 잇습니다. [아래](#교정-지침-연결)에서 설명합니다.
 
 ```
 화면 ─ POST /runs ─▶ 서비스 API ─▶ extraction_runs (queued)
@@ -43,6 +44,7 @@ python runner.py                   # 계속 돌면서 대기 중인 분석을 �
 | 환경변수 | 기본값 |
 | --- | --- |
 | `RUNNER_DB_URL` | `postgresql://morph:morph-local-dev@localhost:5433/morph` |
+| `RUNNER_API_URL` | `http://localhost:8080` (서비스 API. 지침 검증 결과를 저장할 때만 사용) |
 | `ANTHROPIC_API_KEY` | 없음 (`--extractor llm`일 때 필수. 파일·GitHub에 절대 쓰지 않습니다) |
 | `LLM_MODEL` | 추출 AI 코드의 기본 모델 |
 
@@ -82,6 +84,43 @@ python runner.py                   # 계속 돌면서 대기 중인 분석을 �
 
 `candidate`도 사람이 검토하기 전까지는 확인되지 않은 결과입니다.
 
+## 교정 지침 연결
+
+```
+화면 ─ POST /reviews (틀림) ─▶ condition_reviews
+                                   │  ① 실행기가 자동으로 (AI 호출 없음)
+                                   ▼
+              build_candidate() ─▶ correction_memories (candidate) + 근거 공고
+                                   │  ② 사람이 명령어로 (LLM 유료 호출)
+                                   ▼
+      validate_candidate() ─▶ PATCH /correction-memories/{id}/status ─▶ verified / rejected / needs_review
+                                   │
+                                   ▼
+                          다음 분석부터 verified 지침 적용 (교정 후)
+```
+
+지침을 만들고 판정하는 규칙은 적응·개선 AI의 함수(`ai/recovery`)이고, 이 코드는 입력을 모아 부르고 결과를 저장합니다.
+
+```sh
+python correction.py list                  # 검증을 기다리는 지침과 모인 공고 수
+python correction.py validate 4            # 계획만 보기 (호출 없음)
+python correction.py validate 4 --run      # 실제 검증 (공고마다 LLM 2번 호출, 서비스 API가 켜져 있어야 함)
+python correction.py make                  # 후보를 바로 만들기 (실행기가 켜져 있으면 필요 없음)
+```
+
+**① 후보 만들기**
+- `틀림` + 확신(`rejected`)인 검토만 씁니다. 같은 조건을 여러 번 검토했으면 마지막 검토가 기준입니다.
+- 지침 문장은 오류 유형마다 정해져 있어, 같은 출처에 같은 문장의 지침이 이미 있으면(거절된 것 포함) 새로 만들지 않습니다.
+- 화면의 오류 유형과 계산한 유형이 다르거나 정답 형식이 안 맞는 검토는 이유를 출력하고 건너뜁니다.
+
+**② 검증**
+- 자동으로 돌리지 않는 이유: 비교할 공고가 모이기 전에 돌면 비용만 들고 `needs_review`로 끝납니다.
+- 같은 출처에서 검토가 끝난 공고를 모읍니다. 원래 틀린 공고 외에 **같은 오류가 난 공고 1건**과 **마감일을 맞게 읽은 공고 1건**이 더 있어야 시작합니다. 공고마다 최신 버전 하나만 쓰고, 다른 종류의 오류가 난 공고는 뺍니다(뺀 수는 `validation.left_out`에 남김).
+- 교정 전은 지금 쓰는 지침, 교정 후는 이 후보를 켰을 때의 지침으로 분석합니다. 같은 지침의 옛 버전이 쓰이고 있으면 교정 후에서는 빠집니다.
+- 분석 호출이 실패하면(키·크레딧·네트워크) 상태를 바꾸지 않습니다. `--extractor regex`는 흐름 확인용이라 결과를 저장하지 않습니다.
+- 호출은 모두 `ai_call_logs`(`task = validate_correction`)에 남습니다.
+- 정답 근거 문장이 새 결과의 근거에 그대로 들어 있어야 통과입니다. AI가 근거를 더 짧게 인용하면 마감일이 맞아도 통과하지 못할 수 있습니다.
+
 ## 테스트
 
 ```sh
@@ -89,6 +128,7 @@ python -m pytest tests
 ```
 
 - 실제 DB에 붙습니다. 테스트마다 가상 공고(`test-runner.invalid`)를 만들고 끝나면 지웁니다. AI 호출 기록은 DB 규칙상 지울 수 없어 남습니다.
+- AI와 서비스 API는 가짜로 바꿔 확인합니다(`test_correction.py`). 유료 호출은 없습니다.
 - 다른 데이터의 대기 실행은 건드리지 않습니다(처리할 공고 버전을 지정해서 꺼냄).
 
 ## 알아 둘 것

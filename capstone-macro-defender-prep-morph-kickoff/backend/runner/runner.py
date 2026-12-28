@@ -19,6 +19,8 @@
   - 규칙 추출(테스트용): ai/extraction/deadline/baseline_regex.py (추출 AI 담당)
   - 지침 고르기: ai/recovery/select_correction.py 의 select_verified_memories() (적응·개선 AI 담당)
 
+교정 지침 후보 만들기·검증은 correction.py에 있다. 후보 만들기는 이 실행기가 돌면서 자동으로 부른다.
+
 사용법은 README.md 참고.
 """
 from __future__ import annotations
@@ -168,6 +170,28 @@ def recover_stale(conn, stale_minutes: int) -> int:
         return cur.rowcount
 
 
+def applicable_memories(conn, source_id: int, trial_id: int | None = None) -> list[dict]:
+    """이 출처의 공고에 적용할 지침을 고른다. 분석과 지침 검증(correction.py)이 같은 규칙을 쓴다.
+    trial_id를 주면 "그 후보를 켰을 때"를 가정한다: 같은 지침의 쓰던 버전을 빼고 후보를 넣는다."""
+    memories = conn.execute("""
+        SELECT id, memory_key, version, field, instruction, scope,
+               'verified' AS status
+          FROM correction_memories m
+         WHERE field = %(field)s
+           AND (id = %(trial)s::bigint
+                OR (status = 'verified'
+                    AND memory_key IS DISTINCT FROM (SELECT memory_key FROM correction_memories WHERE id = %(trial)s::bigint)))
+         ORDER BY memory_key""", {"field": FIELD, "trial": trial_id}).fetchall()
+    context = {"source_id": source_id, "condition_type": CONDITION_TYPE}
+    selected = select_verified_memories([dict(m) for m in memories], FIELD, context)
+    by_key = {(m["memory_key"], m["version"]): m for m in memories}
+    return [by_key[(s["memory_key"], s["version"])] for s in selected]
+
+
+def join_instructions(memories: list[dict]) -> str | None:
+    return "\n".join(m["instruction"] for m in memories) or None
+
+
 def claim(conn, version_id: int | None = None) -> Claimed | None:
     """대기 중인 실행 하나를 꺼내 running으로 바꾸고, 적용할 교정 지침을 골라 기록한다.
     version_id를 주면 그 공고 버전의 실행만 꺼낸다 (테스트·수동 확인용)."""
@@ -190,20 +214,12 @@ def claim(conn, version_id: int | None = None) -> Claimed | None:
         source_id = conn.execute("""
             SELECT n.source_id FROM notice_versions v JOIN notices n ON n.id = v.notice_id
              WHERE v.id = %s""", (version_id,)).fetchone()["source_id"]
-        memories = conn.execute("""
-            SELECT id, memory_key, version, status, field, instruction, scope
-              FROM correction_memories
-             WHERE status = 'verified' AND field = %s
-             ORDER BY memory_key""", (FIELD,)).fetchall()
-        context = {"source_id": source_id, "condition_type": CONDITION_TYPE}
-        selected = select_verified_memories([dict(m) for m in memories], FIELD, context)
-        id_by_key = {(m["memory_key"], m["version"]): m["id"] for m in memories}
-        memory_ids = [id_by_key[(s["memory_key"], s["version"])] for s in selected]
+        selected = applicable_memories(conn, source_id)
+        memory_ids = [m["id"] for m in selected]
         for memory_id in memory_ids:
             conn.execute("INSERT INTO run_applied_memories (extraction_run_id, correction_memory_id) VALUES (%s, %s)",
                          (run_id, memory_id))
-        instruction = "\n".join(s["instruction"] for s in selected) or None
-        return Claimed(run_id, version_id, memory_ids, instruction)
+        return Claimed(run_id, version_id, memory_ids, join_instructions(selected))
 
 
 def finish(conn, c: Claimed, src: Source, x: Extracted, latency_ms: int) -> bool:
@@ -291,6 +307,8 @@ def main(argv=None):
     if a.extractor == "llm" and not os.environ.get("ANTHROPIC_API_KEY"):
         sys.exit("[runner] ANTHROPIC_API_KEY 환경변수가 없습니다. 키 없이 흐름만 확인하려면 --extractor regex 로 실행하세요.")
 
+    import correction   # correction.py가 이 파일을 불러 쓰므로(순환) 여기서 늦게 불러온다
+
     db_url = os.environ.get("RUNNER_DB_URL", DEFAULT_DB_URL)
     with psycopg.connect(db_url, row_factory=dict_row, autocommit=True) as conn:
         print(f"[runner] 시작: 추출={a.extractor}, 멈춤 정리 기준={a.stale_minutes}분")
@@ -298,6 +316,7 @@ def main(argv=None):
             recovered = recover_stale(conn, a.stale_minutes)
             if recovered:
                 print(f"[runner] 멈춘 실행 {recovered}개를 실패로 정리")
+            correction.make_candidates_safely(conn)     # 확정된 "틀림" 검토 → 교정 지침 후보 (AI 호출 없음)
             run_id = process_one(conn, a.extractor)
             if run_id is None:
                 if a.once:

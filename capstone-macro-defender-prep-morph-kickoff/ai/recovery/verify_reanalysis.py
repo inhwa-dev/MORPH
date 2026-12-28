@@ -2,22 +2,27 @@ import sys
 import json
 from pathlib import Path
 
-from check_deadline import check_deadline, check_deadline_without_time
+from deadline_rules import classify_deadline_error, normalize_deadline
 
 
 def verify_deadline(expected, extracted):
-    if extracted is None:
-        return "확인 필요: 마감 일시 누락"
-    if not isinstance(extracted, str):
-        return "확인 필요: 추출값 형식 확인"
-    if not extracted.strip():
-        return "확인 필요: 마감 일시 누락"
+    try:
+        expected = normalize_deadline(expected)
+        extracted = normalize_deadline(extracted)
+    except ValueError:
+        return "확인 필요: 날짜 또는 시각 형식 오류"
+    if expected is None:
+        return "확인 필요: 정답 미확정"
+    error = classify_deadline_error(expected, extracted)
+    if error is None:
+        return "마감 날짜 일치 (시각 미명시)" if len(expected) == 10 else "마감 일시 일치"
+    return {
+        "DEADLINE_MISSING": "확인 필요: 마감 일시 누락",
+        "DEADLINE_TIME_MISSING": "확인 필요: 마감 시각 누락",
+        "DEADLINE_DATE_MISMATCH": "마감 날짜 불일치",
+        "DEADLINE_TIME_MISMATCH": "마감 시각 근거 없음" if len(expected) == 10 else "마감 일시 불일치",
+    }[error]
 
-    # 평가 샘플의 정답 형식은 YYYY-MM-DD 또는 YYYY-MM-DD HH:MM
-    if len(expected) == 10:
-        return check_deadline_without_time(expected, extracted)
-
-    return check_deadline(expected, extracted)
 
 def verify_evidence(source_text, evidence):
     if not isinstance(evidence, str) or not evidence.strip():

@@ -1,6 +1,5 @@
 import argparse
-from datetime import datetime
-from verify_reanalysis import verify_deadline
+from deadline_rules import classify_deadline_error
 import json
 from pathlib import Path
 
@@ -69,24 +68,6 @@ def build_extraction_request(source_text, field, context, memories):
         "correction_memories": select_verified_memories(memories, field, context),
     }
 
-def classify_deadline_error(expected, extracted):
-    result = verify_deadline(expected, extracted)
-
-    if result == "마감 시각 근거 없음":
-        return "DEADLINE_TIME_MISMATCH"
-
-    if result == "마감 날짜 불일치":
-        return "DEADLINE_DATE_MISMATCH"
-
-    if result == "마감 일시 불일치":
-        expected_date = datetime.strptime(expected, "%Y-%m-%d %H:%M").date()
-        extracted_date = datetime.strptime(extracted, "%Y-%m-%d %H:%M").date()
-        if expected_date != extracted_date:
-            return "DEADLINE_DATE_MISMATCH"
-        return "DEADLINE_TIME_MISMATCH"
-
-    return None
-
 if __name__ == "__main__":
     folder = Path(__file__).parent
     parser = argparse.ArgumentParser()
@@ -110,7 +91,8 @@ if __name__ == "__main__":
     review_path = args.review or folder / "deadline_review_sample.json"
     review = json.loads(review_path.read_text(encoding="utf-8-sig"))
     error_type = classify_deadline_error(
-        review["expected_deadline"], review["extracted_deadline"]
+        review["correct_value"] if "correct_value" in review else review["expected_deadline"],
+        review["extracted_deadline"],
     )
     instruction = select_instruction(
         candidate,

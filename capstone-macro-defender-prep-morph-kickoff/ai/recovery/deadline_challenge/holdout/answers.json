@@ -1,0 +1,110 @@
+[
+  {
+    "id": "H01",
+    "title": "작은 도서관 활동가 모집 기한 단축",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "변경 공고",
+    "answer_deadline": "2027-02-16",
+    "answer_evidence": "신청 마감일을 2027년 2월 16일로 앞당깁니다."
+  },
+  {
+    "id": "H02",
+    "title": "저녁 연구실 장학생 모집 정정",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "변경 공고",
+    "answer_deadline": "2027-03-26 19:30",
+    "answer_evidence": "접수 마감 | 2027. 3. 26. 16:00 | 2027. 3. 26. 19:30"
+  },
+  {
+    "id": "H03",
+    "title": "기술 멘토링 참가 신청 안내",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "기간 구분",
+    "answer_deadline": "2027-04-15 17:45",
+    "answer_evidence": "참가 신청서 제출 기한은 2027년 4월 15일 17시 45분입니다."
+  },
+  {
+    "id": "H04",
+    "title": "푸른길 현장 실습생 모집",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "기간 구분",
+    "answer_deadline": "2027-05-10",
+    "answer_evidence": "실습생 모집은 2027년 5월 10일까지입니다."
+  },
+  {
+    "id": "H05",
+    "title": "열린 작업실 대관 지원",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "날짜만 명시",
+    "answer_deadline": "2027-06-08",
+    "answer_evidence": "2027. 6. 8.까지의 우체국 소인이 찍힌 신청서만 인정합니다."
+  },
+  {
+    "id": "H06",
+    "title": "장비 수리비 지원 접수표",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "날짜만 명시",
+    "answer_deadline": "2027-07-16",
+    "answer_evidence": "신청서 마감    2027. 7. 16.      -"
+  },
+  {
+    "id": "H07",
+    "title": "새해 동아리 공간 예약",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "시작 시각 구분",
+    "answer_deadline": "2028-01-07",
+    "answer_evidence": "예약 신청기간: 2027. 12. 27. 13:00부터 2028. 1. 7.까지"
+  },
+  {
+    "id": "H08",
+    "title": "도시 생태 해설 교육생 모집",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "시작 시각 구분",
+    "answer_deadline": "2027-08-20 09:15",
+    "answer_evidence": "접수 종료: 2027년 8월 20일\n오전 9시 15분까지"
+  },
+  {
+    "id": "H09",
+    "title": "야간반 수강생 지원 공고",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "대상별 마감",
+    "answer_deadline": "2027-09-28 20:00",
+    "answer_evidence": "야간반 | 2027. 9. 28. 20:00"
+  },
+  {
+    "id": "H10",
+    "title": "소리축제 참가팀 온라인 접수",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "대상별 마감",
+    "answer_deadline": "2027-10-22 14:00",
+    "answer_evidence": "온라인 부문의 신청 마감은 2027년 10월 22일 14시입니다."
+  },
+  {
+    "id": "H11",
+    "title": "마음돌봄 상담 대기자 신청",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "확정 마감일 없음",
+    "answer_deadline": null,
+    "answer_evidence": "신청기간: 2027. 11. 1. 09:00부터 정원 40명 충원 시까지"
+  },
+  {
+    "id": "H12",
+    "title": "새빛 실험실 신청 일정 재안내",
+    "source_url": null,
+    "synthetic": true,
+    "tag": "확정 마감일 없음",
+    "answer_deadline": null,
+    "answer_evidence": "위 일정은 취소되었습니다. 새 신청 마감일은 아직 정해지지 않았습니다."
+  }
+]

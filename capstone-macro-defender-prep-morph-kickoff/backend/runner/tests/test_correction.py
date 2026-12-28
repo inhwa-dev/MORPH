@@ -153,6 +153,21 @@ def test_같은_오류가_또_나와도_같은_지침을_다시_만들지_않는
     assert correction.make_candidates(conn) == []
 
 
+def test_거절된_지침은_그_뒤에_새로_검토된_오류가_있을_때만_다시_만든다(conn):
+    source_id = source(conn)
+    wrong_notice(conn, source_id, 1, 28)
+    wrong_notice(conn, source_id, 2, 21)
+    [first] = correction.make_candidates(conn)
+    conn.execute("UPDATE correction_memories SET status = 'rejected' WHERE id = %s", (first,))
+    correction._seen.clear()
+    assert correction.make_candidates(conn) == []               # 거절 전에 있던 검토로는 다시 만들지 않는다
+
+    wrong_notice(conn, source_id, 3, 14)
+    [second] = correction.make_candidates(conn)
+    assert conn.execute("SELECT version, status FROM correction_memories WHERE id = %s",
+                        (second,)).fetchone() == {"version": 2, "status": "candidate"}
+
+
 def test_안_맞는_검토가_섞여도_나머지는_만든다(conn, capsys):
     source_id = source(conn)
     for no, answer, error in ((1, {"end": "2026-11-28"}, "DEADLINE_DATE_MISMATCH"),    # 유형이 안 맞음

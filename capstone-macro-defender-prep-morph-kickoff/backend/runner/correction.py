@@ -42,7 +42,7 @@ DEFAULT_API_URL = "http://localhost:8080"
 LATEST_REVIEWS = """
     SELECT DISTINCT ON (r.extraction_condition_id)
            r.id AS review_id, r.extraction_condition_id, r.verdict, r.result_status, r.error_type,
-           r.correct_value, r.correct_evidence_quote,
+           r.correct_value, r.correct_evidence_quote, r.reviewed_at,
            c.type, c.value, c.evidence_quote,
            v.id AS version_id, v.version_no, v.notice_id, n.source_id
       FROM condition_reviews r
@@ -101,10 +101,14 @@ def _save_candidate(conn, row: dict) -> tuple[int | None, str]:
     with conn.transaction():
         # 실행기가 여러 개일 때 같은 지침을 동시에 만들지 않도록 지침 이름 단위로 줄을 세운다
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (candidate["memory_key"],))
-        versions = conn.execute("SELECT id, version, status, instruction FROM correction_memories WHERE memory_key = %s",
+        versions = conn.execute("SELECT id, version, status, instruction, updated_at FROM correction_memories WHERE memory_key = %s",
                                 (candidate["memory_key"],)).fetchall()
-        # 지침 문장은 오류 유형마다 정해져 있다. 같은 오류가 또 나와도 같은 문장이면 새 버전을 만들지 않는다
-        same = next((m for m in versions if m["instruction"] == candidate["instruction"]), None)
+        # 지침 문장은 오류 유형마다 정해져 있다. 같은 오류가 또 나와도 같은 문장이면 새 버전을 만들지 않는다.
+        # 단, 거절된 뒤에 새로 검토된 오류라면 다시 후보로 만든다. AI 답은 매번 조금씩 달라 한 번의 거절이
+        # 최종 결론이 아니고, 막아 두면 이 출처의 이 오류는 영영 교정할 수 없기 때문이다.
+        same = next((m for m in versions if m["instruction"] == candidate["instruction"]
+                     and (m["status"] in ("candidate", "needs_review", "verified")
+                          or (m["status"] == "rejected" and row["reviewed_at"] <= m["updated_at"]))), None)
         if same:
             return None, f"건너뜀: 같은 지침이 이미 있음 (지침 #{same['id']}, {same['status']})"
         candidate["version"] = max((m["version"] for m in versions), default=0) + 1

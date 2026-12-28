@@ -42,7 +42,7 @@ def cleanup(c):
     c.execute("DELETE FROM sources WHERE list_url = %s", (TEST_SOURCE,))
 
 
-def make_notice(c, body=BODY, attachment_text=None):
+def make_notice(c, body=BODY, attachment_text=None, title="테스트"):
     """공고 하나(버전 1) + 대기 중인 실행 하나를 만들고 (source_id, version_id, run_id)를 돌려준다."""
     source_id = c.execute("""INSERT INTO sources (organization_name, board_name, list_url)
                              VALUES ('테스트', '테스트', %s) RETURNING id""", (TEST_SOURCE,)).fetchone()["id"]
@@ -50,8 +50,8 @@ def make_notice(c, body=BODY, attachment_text=None):
                              VALUES (%s, 't-1', 'https://test-runner.invalid/1') RETURNING id""",
                           (source_id,)).fetchone()["id"]
     version_id = c.execute("""INSERT INTO notice_versions (notice_id, version_no, title, body_html, body_text, content_hash)
-                              VALUES (%s, 1, '테스트', '<p></p>', %s, 'test-runner-hash') RETURNING id""",
-                           (notice_id, body)).fetchone()["id"]
+                              VALUES (%s, 1, %s, '<p></p>', %s, 'test-runner-hash') RETURNING id""",
+                           (notice_id, title, body)).fetchone()["id"]
     if attachment_text is not None:
         c.execute("""INSERT INTO notice_attachments (notice_version_id, kind, original_name, file_ext, source_url,
                                                      download_status, download_attempts, storage_key, file_hash,
@@ -127,6 +127,18 @@ def test_근거가_첨부에만_있으면_그_첨부를_근거_위치로(conn):
     [cond] = conditions(conn, run_id)
     assert cond["value"] == {"end": "2026-05-29 16:00"}
     assert cond["evidence_attachment_id"] == attachment_id
+
+
+def test_마감일이_제목에만_있어도_추출_AI가_읽을_수_있다(conn):
+    _, version_id, run_id = make_notice(conn, title="인재 양성 교육 참가자 모집 (신청기간: 2026. 11. 2. ~ 11. 12.)",
+                                        body="많은 관심과 참여 바랍니다.", attachment_text="교육 일정표")
+
+    runner.process_one(conn, "regex", version_id)
+
+    [cond] = conditions(conn, run_id)
+    assert cond["value"] == {"end": "2026-11-12"}
+    assert cond["evidence_attachment_id"] is None                       # 첨부가 아니다
+    assert (cond["status"], cond["review_reason"]) == ("candidate", None)   # 근거가 원문에 있는 것으로 확인됨
 
 
 def test_마감일을_못_찾으면_확인_필요로_남긴다(conn):

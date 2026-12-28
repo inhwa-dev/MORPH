@@ -8,7 +8,7 @@
 화면 ─ POST /runs ─▶ 서비스 API ─▶ extraction_runs (queued)
                                          │  실행기가 꺼냄 (running)
                                          ▼
-               공고 본문 + 첨부 글자 + 검증된 교정 지침 ─▶ 추출 AI extract()
+               공고 제목 + 본문 + 첨부 글자 + 검증된 교정 지침 ─▶ 추출 AI extract()
                                          │
                                          ▼
          extraction_conditions 저장, ai_call_logs 기록, 실행 completed (실패하면 failed + 이유)
@@ -54,7 +54,7 @@ python runner.py                   # 계속 돌면서 대기 중인 분석을 �
 1. **멈춘 실행 정리**: `--stale-minutes` 넘게 `running`인 실행을 `failed`로 바꿉니다. 실행기가 도중에 죽으면 그 실행이 `running`으로 남아 서비스 API가 같은 공고의 새 분석 요청을 계속 막기 때문입니다. 정리된 뒤 늦게 도착한 결과는 저장하지 않습니다.
 2. **꺼내기** (짧은 트랜잭션): `queued` 하나를 `running`으로 바꿉니다. `FOR UPDATE SKIP LOCKED`라서 실행기를 여러 개 띄워도 같은 분석을 두 번 하지 않습니다.
 3. **교정 지침 고르기**: 검증된(`verified`) 마감일 지침(`field = application_deadline`)을 적응·개선 AI의 `select_verified_memories()`(`ai/recovery/select_correction.py`)로 거르고, 고른 지침을 `run_applied_memories`에 기록합니다. 서비스 API는 이 기록으로 교정 전(`before`)·교정 후(`after`)를 나눕니다.
-4. **원문 만들기**: 공고 본문 + 글자가 뽑힌 첨부(`notice_attachments.extracted_text`)를 합칩니다.
+4. **원문 만들기**: 공고 제목 + 본문 + 글자가 뽑힌 첨부(`notice_attachments.extracted_text`)를 합칩니다. 마감일이 제목에만 있는 공고("… 참가자 모집(~11/12)")가 있어 제목도 넣습니다.
 5. **분석** (트랜잭션 밖): 추출 AI를 부릅니다. LLM 호출 동안 DB 잠금을 쥐지 않습니다.
 6. **저장** (짧은 트랜잭션): 조건 한 줄, AI 호출 기록(`ai_call_logs`), 실행 `completed`. 예외가 나면 `failed` + 이유.
 
@@ -67,7 +67,7 @@ python runner.py                   # 계속 돌면서 대기 중인 분석을 �
 | `type` / `label` | `period` / `신청 기간` (프론트 화면이 이미 쓰는 종류) |
 | `value` | `{"end": "2026-11-28 18:00"}` 또는 `{"end": "2026-11-28"}`. 못 찾으면 `null` |
 | `evidence_quote` | 추출 AI가 낸 근거 문장 |
-| `evidence_attachment_id` | 근거 문장이 첨부 글자에만 있으면 그 첨부. 본문에 있으면 비움(= 본문) |
+| `evidence_attachment_id` | 근거 문장이 첨부 글자에만 있으면 그 첨부. 본문에 있으면 비움(= 본문). 제목에만 있을 때도 비움 |
 | `status` / `review_reason` | 아래 표 |
 
 추출 AI가 스스로 "자신 없음"을 내놓지는 않으므로, 코드가 의심할 수 있는 경우만 확인 필요로 남깁니다.

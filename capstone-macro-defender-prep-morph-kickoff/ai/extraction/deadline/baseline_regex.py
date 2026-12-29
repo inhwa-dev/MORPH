@@ -28,14 +28,20 @@ DATE = re.compile(
 )
 DAY_ONLY = re.compile(r"^\s*(\d{1,2})\s*일")
 TIME = re.compile(
-    r"^\s*(?:\([월화수목금토일](?:요일)?\)\s*)?(?:(오전|오후|AM|PM)\s*)?"
-    r"(\d{1,2})(?::(\d{2})(?!\d)|\s*시(?:\s*(\d{1,2})\s*분)?)"
-    r"(?:\s*(AM|PM)\b)?", re.IGNORECASE
+    r"^\s*(?:\([월화수목금토일](?:요일)?\)\s*)?"
+    r"(?:(?P<midnight>자정)"
+    r"(?:\s*(?:\(\s*24(?::00(?!\d)|\s*시(?!\s*\d{1,2}\s*분))\s*\)|24(?::00(?!\d)|\s*시(?!\s*\d{1,2}\s*분)))"
+    r"|(?!\s*(?:[\(\[/,]\s*)?(?:오전|오후|AM|PM)?\s*\d{1,2}(?::\d{2}|\s*시)))"
+    r"|(?:(?P<prefix>오전|오후|AM|PM)\s*)?"
+    r"(?P<hour>\d{1,2})(?::(?P<colon_minutes>\d{2})(?!\d)|\s*시(?:\s*(?P<korean_minutes>\d{1,2})\s*분)?)"
+    r"(?:\s*(?P<suffix>AM|PM)\b)?)",
+    re.IGNORECASE,
 )
 EXTENSION = re.compile(r"(?:\(\s*※?\s*|\n\s*※\s*)([^()\n]+?까지)\s*연장(?:\s*\)|\s*$)")
 PROSE_DEADLINE = re.compile(
     r"(?<!\d)\d{1,2}\s*월\s*\d{1,2}\s*일?\s*[~∼～–—]\s*\d{1,2}\s*일"
-    r"(?:\s*(?:오전|오후)?\s*\d{1,2}(?::\d{2}|\s*시(?:\s*\d{1,2}\s*분)?))?\s*까지"
+    r"(?:\s*(?:(?:오전|오후)?\s*\d{1,2}(?::\d{2}|\s*시(?:\s*\d{1,2}\s*분)?)"
+    r"|자정(?:\s*(?:\(\s*24(?::00(?!\d)|\s*시(?!\s*\d{1,2}\s*분))\s*\)|24(?::00(?!\d)|\s*시(?!\s*\d{1,2}\s*분))))?))?\s*까지"
 )
 YEAR = re.compile(r"(?<!\d)(20\d{2})(?!\d)")
 KST = timezone(timedelta(hours=9))
@@ -74,15 +80,22 @@ def iter_key_text(text):
 
 
 def convert_clock(end_date, clock, zone_text):
-    prefix, hour_text, colon_minutes, korean_minutes, suffix = clock.groups()
-    hour, minute = int(hour_text), int(colon_minutes or korean_minutes or 0)
-    meridiem = (prefix or suffix or "").upper()
-    if meridiem:
-        if not 1 <= hour <= 12:
-            raise ValueError("Invalid 12-hour clock")
-        hour = hour % 12 + (12 if meridiem in ("오후", "PM") else 0)
-    if hour > 24 or minute > 59 or (hour == 24 and minute):
-        raise ValueError("Invalid clock")
+    if clock.group("midnight"):
+        hour, minute = 24, 0
+    else:
+        prefix = clock.group("prefix")
+        hour_text = clock.group("hour")
+        colon_minutes = clock.group("colon_minutes")
+        korean_minutes = clock.group("korean_minutes")
+        suffix = clock.group("suffix")
+        hour, minute = int(hour_text), int(colon_minutes or korean_minutes or 0)
+        meridiem = (prefix or suffix or "").upper()
+        if meridiem:
+            if not 1 <= hour <= 12:
+                raise ValueError("Invalid 12-hour clock")
+            hour = hour % 12 + (12 if meridiem in ("오후", "PM") else 0)
+        if hour > 24 or minute > 59 or (hour == 24 and minute):
+            raise ValueError("Invalid clock")
     if UNKNOWN_ZONE.search(zone_text):
         raise ValueError("Ambiguous time zone")
 

@@ -309,7 +309,7 @@ def _insert_attachments(
     return tasks
 
 
-def _load_existing_attachments(
+def load_notice_attachments(
     conn: psycopg.Connection,
     notice_version_id: int,
 ) -> list[StoredAttachmentTask]:
@@ -558,7 +558,7 @@ def save_notice_with_version(
     if latest is not None and latest[2] == candidate.content_hash:
         latest_version_id = int(latest[0])
         latest_version_no = int(latest[1])
-        tasks = _load_existing_attachments(conn, latest_version_id)
+        tasks = load_notice_attachments(conn, latest_version_id)
         return SaveNoticeResult(
             notice_id=existing_notice_id,
             notice_version_id=latest_version_id,

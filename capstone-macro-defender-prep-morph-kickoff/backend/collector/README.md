@@ -79,7 +79,11 @@ docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yam
 docker compose -p morph-collector-local -f compose.yaml -f compose.collector.yaml run --rm collector --source seoul_campustown --keyword 입주기업 --keyword 모집 --limit 2 --analysis-api http://api:8080
 ```
 
-`analysis_requests`에서 분석 요청 결과를 확인하세요. `requested`가 나온 공고는 분석기 대기열에서 처리합니다. 지원 첨부의 텍스트나 원본 파일이 빠진 공고는 `waiting_for_attachments`로 표시됩니다. 완료된 공고 버전은 다시 요청할 필요가 없습니다. 이 명령은 목록을 한 번 탐색하므로, 주기 실행을 연결할 때는 같은 출처의 실행이 겹치지 않도록 구성합니다. 관심 조건을 저장하는 화면은 별도 연결이 필요합니다.
+`analysis_requests`에서 분석 요청 결과를 확인하세요. `requested`는 분석기 대기열에 들어간 공고입니다. 다운로드 또는 텍스트 추출 재시도가 남아 있으면 `waiting_for_attachments`로 기다립니다. 재시도 한도에 도달하고 본문이 있으면 본문과 읽을 수 있는 첨부로 먼저 분석합니다. 이 경우 수집기 출력에 `needs_attachment_review: true`와 미확인 첨부 ID가 나옵니다. 본문이 비어 있으면 첨부를 계속 기다립니다.
+
+사이트가 같은 다운로드 링크를 복구했다면 기존 수집 명령에 `--notice-id 공고번호 --retry-exhausted-downloads`를 사용하세요. 한도에 도달한 실패 파일을 이번 실행에 한 번씩 더 시도합니다. `--analysis-api`를 함께 쓰면 이전에 완료된 분석의 시작 이후 PDF·HWP 등 지원 문서에서 새 텍스트를 얻었을 때 재분석을 요청합니다. ZIP·XLSX 같은 미지원 파일은 복구 후 원본을 저장하고 기존 분석 결과를 유지합니다.
+
+분석이 이미 실행 중이면 그 사이에 복구된 첨부 텍스트가 현재 분석에 반영되지 않을 수 있습니다. 수집기 출력에 `already_in_progress`와 함께 이 안내가 나오면, 분석이 끝난 뒤 같은 `--notice-id`와 `--analysis-api`로 다시 수집하세요. 재분석이 필요하면 `requested`, 새 첨부 텍스트가 없으면 `already_completed`로 표시됩니다. 아직 대기 중인 분석은 실행을 시작할 때 저장된 첨부 텍스트를 읽습니다. 같은 출처의 수집 실행은 겹치지 않도록 구성합니다.
 
 작업이 끝나면 아래 명령으로 컨테이너를 종료합니다. DB와 첨부파일은 그대로 보관됩니다.
 

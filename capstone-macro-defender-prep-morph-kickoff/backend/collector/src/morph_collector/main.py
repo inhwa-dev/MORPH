@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import psycopg
@@ -15,7 +15,6 @@ from morph_collector.http_client import InvalidAttachmentContentError, PoliteHtt
 from morph_collector.models import AttachmentCandidate, ListItem, NoticeCandidate, RunSummary
 from morph_collector.document_extractor import (
     DOCUMENT_EXTENSIONS,
-    EXTRACTABLE_EXTENSIONS,
     DocumentTextExtractionError,
     extract_document_text,
 )
@@ -34,6 +33,7 @@ from morph_collector.repository import (
     find_existing_storage_key,
     finish_crawl_run,
     get_source_active_status,
+    load_notice_attachments,
     load_pending_extractions,
     mark_attachment_downloaded,
     mark_attachment_failed,
@@ -123,6 +123,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="이미 다운로드된 지원 문서 중 텍스트 추출이 미완료·실패한 첨부만 외부 요청 없이 로컬에서 재추출",
     )
     parser.add_argument(
+        "--retry-exhausted-downloads",
+        action="store_true",
+        help="명시한 공고의 다운로드 한도에 도달한 실패 파일을 이번 실행에 한 번 더 시도",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="DB에 저장하지 않고 수집·파싱 결과만 JSON으로 출력",
@@ -148,6 +153,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--scan-limit must be between 1 and 20")
     if args.retry_extract and args.no_extract_pdf:
         parser.error("--retry-extract cannot be combined with --no-extract-pdf")
+    if args.retry_exhausted_downloads and (
+        not _resolve_notice_ids(args) or args.no_download or args.dry_run or args.retry_extract
+    ):
+        parser.error("--retry-exhausted-downloads requires --notice-id and a download run")
     if args.analysis_api and (args.no_download or args.no_extract_pdf or args.dry_run or args.retry_extract):
         parser.error("--analysis-api is available only for normal collection with text extraction")
     if args.analysis_api:
@@ -379,7 +388,7 @@ def _extract_attachment_text(
         summary.record_extraction(att_task.candidate.file_ext, "failed")
         return None
 
-    extracted_at = datetime.now(timezone.utc)
+    extracted_at = conn.execute("SELECT clock_timestamp()").fetchone()[0]
     try:
         save_attachment_extracted_text(
             conn,
@@ -589,7 +598,7 @@ def retry_failed_extractions(
                     extraction.record_extraction(att.candidate.file_ext, "failed")
                     continue
 
-                extracted_at = datetime.now(timezone.utc)
+                extracted_at = conn.execute("SELECT clock_timestamp()").fetchone()[0]
                 try:
                     save_attachment_extracted_text(
                         conn,
@@ -637,6 +646,92 @@ def retry_failed_extractions(
     except psycopg.Error as exc:
         print(f"[ERROR] 텍스트 재추출 DB 연결 실패: {exc}", file=sys.stderr)
         return 1
+
+
+def request_notice_analysis(
+    conn: psycopg.Connection,
+    config: CollectorConfig,
+    api_url: str,
+    version_id: int,
+) -> dict:
+    result = {"version_id": version_id}
+    with conn.transaction():
+        # Use a collector lock distinct from the one POST /runs takes.
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"collector_analysis:{version_id}",),
+        )
+        unverified = []
+        text_ready_at = []
+        waiting_for_attachments = False
+        for attachment in load_notice_attachments(conn, version_id):
+            if attachment.candidate.kind != "file":
+                continue
+            if attachment.download_status != "downloaded":
+                if attachment.download_attempts < config.max_attachment_attempts:
+                    waiting_for_attachments = True
+                else:
+                    unverified.append(attachment.attachment_id)
+            elif attachment.can_retry_extraction(config.max_extract_attempts):
+                waiting_for_attachments = True
+            elif attachment.is_extractable:
+                if attachment.text_extracted_at is None:
+                    unverified.append(attachment.attachment_id)
+                elif (attachment.extracted_text or "").strip():
+                    text_ready_at.append(attachment.text_extracted_at)
+
+        if unverified:
+            body = conn.execute(
+                "SELECT body_text FROM notice_versions WHERE id = %s", (version_id,)
+            ).fetchone()[0]
+            if not (body or "").strip():
+                waiting_for_attachments = True
+            else:
+                result["needs_attachment_review"] = True
+                result["unverified_attachment_ids"] = unverified
+
+        active, running_started_at, last_analysis_started_at = conn.execute(
+            """SELECT bool_or(status IN ('queued', 'running')),
+                      min(started_at) FILTER (WHERE status = 'running'),
+                      max(started_at) FILTER (WHERE status = 'completed')
+                 FROM extraction_runs
+                WHERE notice_version_id = %s""",
+            (version_id,),
+        ).fetchone()
+        if running_started_at is not None and any(when > running_started_at for when in text_ready_at):
+            return {
+                **result,
+                "status": "already_in_progress",
+                "message": (
+                    "실행 중인 분석에 새 첨부 텍스트가 반영되지 않을 수 있습니다. "
+                    "분석이 끝나면 같은 공고를 --analysis-api 옵션과 함께 다시 수집하세요."
+                ),
+            }
+        if waiting_for_attachments:
+            return {"version_id": version_id, "status": "waiting_for_attachments"}
+        if active:
+            return {**result, "status": "already_in_progress"}
+        # The runner reads attachments after claiming the run, not when it is queued.
+        if last_analysis_started_at is not None and not any(
+            when > last_analysis_started_at for when in text_ready_at
+        ):
+            return {**result, "status": "already_completed"}
+
+        try:
+            response = requests.post(
+                f"{api_url.rstrip('/')}/runs",
+                json={"task_id": "notice_reading", "notice_version_id": version_id},
+                timeout=10,
+                allow_redirects=False,
+            )
+            if response.status_code not in (200, 201):
+                raise requests.RequestException(f"HTTP {response.status_code}")
+            run_id = response.json()["extraction_run_id"]
+            if type(run_id) is not int:
+                raise ValueError("Analysis API did not return a numeric run ID")
+            return {**result, "run_id": run_id, "status": "requested"}
+        except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
+            return {**result, "status": "failed", "reason": str(exc)}
 
 
 def run_collection(
@@ -939,7 +1034,7 @@ def run_collection(
                                     storage_key=storage_key,
                                     file_hash=file_hash,
                                     size_bytes=len(blob),
-                                    downloaded_at=datetime.now(timezone.utc),
+                                    downloaded_at=conn.execute("SELECT clock_timestamp()").fetchone()[0],
                                 )
                                 conn.commit()
                                 summary.attachments_downloaded += 1
@@ -995,7 +1090,12 @@ def run_collection(
                                 continue
 
                             if att_task.download_status != "downloaded":
-                                if att_task.download_attempts >= config.max_attachment_attempts:
+                                retry_exhausted = (
+                                    args.retry_exhausted_downloads
+                                    and att_task.candidate.kind == "file"
+                                    and att_task.download_status == "failed"
+                                )
+                                if att_task.download_attempts >= config.max_attachment_attempts and not retry_exhausted:
                                     refreshed_tasks.append(att_task)
                                     continue
                                 try:
@@ -1013,7 +1113,7 @@ def run_collection(
                                         blob,
                                         existing_storage_key=existing_key,
                                     )
-                                    dl_time = datetime.now(timezone.utc)
+                                    dl_time = conn.execute("SELECT clock_timestamp()").fetchone()[0]
                                     mark_attachment_downloaded(
                                         conn,
                                         attachment_id=att_task.attachment_id,
@@ -1122,7 +1222,7 @@ def run_collection(
                                         local_path=new_path,
                                         file_hash=new_hash,
                                         size_bytes=len(blob),
-                                        downloaded_at=datetime.now(timezone.utc),
+                                        downloaded_at=conn.execute("SELECT clock_timestamp()").fetchone()[0],
                                     )
                                     summary.attachments_downloaded += 1
                                     refreshed_tasks.append(att_task)
@@ -1287,46 +1387,10 @@ def run_collection(
                 )
                 conn.commit()
 
-                analysis_requests = []
-                analysis_failed = False
-                for version_id in dict.fromkeys(analysis_versions):
-                    with conn.transaction():
-                        pending = conn.execute(
-                            """SELECT 1 FROM notice_attachments
-                               WHERE notice_version_id = %s AND kind = 'file'
-                                 AND (download_status <> 'downloaded'
-                                      OR (file_ext = ANY(%s) AND extracted_text IS NULL))
-                               LIMIT 1""",
-                            (version_id, list(EXTRACTABLE_EXTENSIONS)),
-                        ).fetchone()
-                        existing = conn.execute(
-                            """SELECT id FROM extraction_runs
-                               WHERE notice_version_id = %s AND status = 'completed'
-                               ORDER BY id DESC LIMIT 1""",
-                            (version_id,),
-                        ).fetchone()
-                    if pending:
-                        analysis_requests.append({"version_id": version_id, "status": "waiting_for_attachments"})
-                        continue
-                    if existing:
-                        analysis_requests.append({"version_id": version_id, "status": "already_completed"})
-                        continue
-                    try:
-                        response = requests.post(
-                            f"{args.analysis_api.rstrip('/')}/runs",
-                            json={"task_id": "notice_reading", "notice_version_id": version_id},
-                            timeout=10,
-                            allow_redirects=False,
-                        )
-                        if response.status_code not in (200, 201):
-                            raise requests.RequestException(f"HTTP {response.status_code}")
-                        run_id = response.json()["extraction_run_id"]
-                        if not isinstance(run_id, int):
-                            raise ValueError("Analysis API did not return a numeric run ID")
-                        analysis_requests.append({"version_id": version_id, "run_id": run_id, "status": "requested"})
-                    except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
-                        analysis_failed = True
-                        analysis_requests.append({"version_id": version_id, "status": "failed", "reason": str(exc)})
+                analysis_requests = [
+                    request_notice_analysis(conn, config, args.analysis_api, version_id)
+                    for version_id in dict.fromkeys(analysis_versions)
+                ]
 
                 print(
                     json.dumps(
@@ -1355,7 +1419,7 @@ def run_collection(
                         indent=2,
                     )
                 )
-                return 1 if analysis_failed else 0
+                return 1 if any(request["status"] == "failed" for request in analysis_requests) else 0
             except Exception as exc:
                 _finalize_failed_run(config, conn, summary)
                 print(f"[ERROR] 수집 실행 중 예외 발생 (crawl_run_id={crawl_run_id}): {exc}", file=sys.stderr)

@@ -1359,6 +1359,133 @@ def test_interest_filter_requests_analysis_for_saved_version(tmp_path: Path, cap
         _cleanup_synthetic_source(cfg.dsn(), list_url)
 
 
+@pytest.mark.parametrize("has_body, phase, extension, pdf_text", [
+    (True, "completed", "pdf", "Recovered attachment"),
+    (True, "queued", "pdf", "Recovered before the runner starts"),
+    (True, "running", "pdf", "Recovered while the runner is active"),
+    (False, "completed", "pdf", "Recovered attachment"),
+    (True, "completed", "zip", None),
+    (True, "completed", "xlsx", None),
+    (True, "completed", "pdf", None),
+])
+def test_analysis_waits_for_download_limit_then_rechecks_recovered_files(
+    tmp_path: Path, capsys, monkeypatch, has_body: bool, phase: str, extension: str, pdf_text: str | None,
+) -> None:
+    cfg = replace(_make_config(tmp_path), max_attachment_attempts=2, max_extract_attempts=1)
+    list_url = "https://synthetic-e2e.invalid/attachment-recovery"
+    filename = f"notice.{extension}"
+    file_url = f"https://synthetic-e2e.invalid/download/{filename}"
+    body = "모집기간: 2026.12.10. ~ 12.27." if has_body else ""
+    adapter = _ConfigurableSyntheticAdapter(list_url, attachments=[
+        AttachmentCandidate(kind="file", position=None, original_name=filename, file_ext=extension,
+                            source_url=file_url),
+    ])
+    client = _ScriptedClient(
+        robots_result=RobotsCheckResult(
+            datetime.now(timezone.utc), "allowed", 200, "https://synthetic-e2e.invalid/robots.txt"
+        ),
+        text_responses={adapter.build_detail_url("N-1"): body},
+        blob_responses={file_url: b"<!doctype html><html>Unavailable</html>"},
+    )
+    argv = ["--notice-id", "N-1", "--analysis-api", "http://api:8080"]
+    run_ids = []
+
+    class Response:
+        status_code = 201
+
+        def __init__(self, run_id: int) -> None:
+            self.run_id = run_id
+
+        def json(self):
+            return {"extraction_run_id": self.run_id}
+
+    def post(url, *, json, timeout, allow_redirects):
+        with psycopg.connect(cfg.dsn()) as conn:
+            run_id = conn.execute(
+                "INSERT INTO extraction_runs (notice_version_id) VALUES (%s) RETURNING id",
+                (json["notice_version_id"],),
+            ).fetchone()[0]
+        run_ids.append(run_id)
+        return Response(run_id)
+
+    def collect(*options):
+        args = parse_args([*argv, *options])
+        assert run_collection(cfg, args, adapter=adapter, client=client) == 0
+        return json.loads(capsys.readouterr().out)["analysis_requests"][0]
+
+    def finish(run_id):
+        with psycopg.connect(cfg.dsn()) as conn:
+            conn.execute(
+                """UPDATE extraction_runs
+                      SET status = 'completed', started_at = COALESCE(started_at, now()), finished_at = now()
+                   WHERE id = %s""",
+                (run_id,),
+            )
+
+    monkeypatch.setattr("morph_collector.main.requests.post", post)
+    try:
+        assert collect()["status"] == "waiting_for_attachments"
+        fallback = collect()
+        if has_body:
+            assert fallback["status"] == "requested"
+            assert fallback["needs_attachment_review"] is True
+            assert len(fallback["unverified_attachment_ids"]) == 1
+            assert collect()["status"] == "already_in_progress"
+            if phase == "completed":
+                finish(fallback["run_id"])
+                assert collect()["status"] == "already_completed"
+            elif phase == "running":
+                with psycopg.connect(cfg.dsn()) as conn:
+                    conn.execute(
+                        "UPDATE extraction_runs SET status = 'running', started_at = now() WHERE id = %s",
+                        (fallback["run_id"],),
+                    )
+        else:
+            assert fallback["status"] == "waiting_for_attachments"
+            assert not run_ids
+        assert client.download_calls == [file_url, file_url]
+
+        client.blob_responses[file_url] = (
+            build_minimal_pdf(pdf_text) if extension == "pdf" else b"Recovered opaque download"
+        )
+        recovered = collect("--retry-exhausted-downloads")
+        assert recovered["version_id"] == fallback["version_id"]
+        with psycopg.connect(cfg.dsn()) as conn:
+            download_status, extracted_text = conn.execute(
+                "SELECT download_status, extracted_text FROM notice_attachments WHERE notice_version_id = %s",
+                (fallback["version_id"],),
+            ).fetchone()
+        assert download_status == "downloaded"
+        if pdf_text is None:
+            assert extracted_text is None
+            assert recovered["status"] == "already_completed"
+            assert len(run_ids) == 1
+            return
+
+        assert pdf_text in extracted_text
+        assert "needs_attachment_review" not in recovered
+        expected_run_count = 2 if has_body and phase != "queued" else 1
+        if phase == "queued":
+            assert recovered["status"] == "already_in_progress"
+            assert "message" not in recovered
+            finish(fallback["run_id"])
+        else:
+            if phase == "running":
+                assert recovered["status"] == "already_in_progress"
+                assert "반영되지 않을 수 있습니다" in recovered["message"]
+                assert "--analysis-api" in recovered["message"]
+                assert len(run_ids) == 1
+                finish(fallback["run_id"])
+                recovered = collect()
+            assert recovered["status"] == "requested"
+            assert collect()["status"] == "already_in_progress"
+            finish(recovered["run_id"])
+        assert collect()["status"] == "already_completed"
+        assert len(run_ids) == expected_run_count
+    finally:
+        _cleanup_synthetic_source(cfg.dsn(), list_url)
+
+
 def test_standalone_retry_extract_reprocesses_locally_without_http_and_separates_download_state(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

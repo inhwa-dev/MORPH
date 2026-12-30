@@ -289,6 +289,24 @@ def test_맞던_공고를_망가뜨리면_거절을_요청한다(conn, monkeypat
     assert calls[0][2]["status"] == "rejected"
 
 
+def test_마감일은_맞고_근거만_짧아지면_거절이_아니라_확인_필요로_둔다(conn, monkeypatch):
+    _, memory_id = ready(conn)
+
+    def extract(text, instruction):
+        end = text.split(": ", 1)[1]
+        if len(end) == 10 and not instruction:
+            end += " 23:59"
+        evidence = end if instruction else text          # 지침이 있으면 "신청 마감: "을 빼고 날짜만 인용한다
+        return runner.Extracted(end, evidence, True, True, provider="anthropic", model="fake")
+    monkeypatch.setitem(runner.EXTRACTORS, "llm", extract)
+    calls = fake_api(monkeypatch)
+    plan = correction.plan_validation(conn, memory_id)
+    message = correction.save_outcome(plan.memory, correction.run_validation(conn, plan, "llm"))
+    assert calls[0][2]["status"] == "needs_review"
+    assert "candidate → needs_review" in message
+    assert correction.plan_validation(conn, memory_id).missing == []     # 거절과 달리 다시 검증할 수 있다
+
+
 def test_모의_결과와_호출_실패는_상태를_바꾸지_않는다(conn, monkeypatch):
     _, memory_id = ready(conn)
     calls = fake_api(monkeypatch)

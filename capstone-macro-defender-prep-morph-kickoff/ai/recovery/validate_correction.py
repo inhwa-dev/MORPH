@@ -89,6 +89,7 @@ def validate_candidate(candidate, cases, *, extract, simulated=True):
 
     report.update(memory_key=candidate["memory_key"], version=candidate["version"],
                   source_review_id=candidate["source_review_id"])
+    shorter_quotes = []
     for case in cases:
         key, text = case["id"], case["source_text"]
         expected = normalize_deadline(case["answer_deadline"])
@@ -97,7 +98,8 @@ def validate_candidate(candidate, cases, *, extract, simulated=True):
             # 지침만 달리하고 원문은 동일하게 사용한다. 정답이나 검토 내용은 전달하지 않는다.
             original = extract(text, None)
             before = _check_answer(original, text, expected, gold)
-            after = _check_answer(extract(text, candidate["instruction"]), text, expected, gold)
+            corrected = extract(text, candidate["instruction"])
+            after = _check_answer(corrected, text, expected, gold)
         except Exception as exc:
             # API 예외 원문에는 민감한 정보가 포함될 수 있다.
             return result("needs_review", f"{key}: 재분석 확인 필요 ({type(exc).__name__})")
@@ -106,7 +108,14 @@ def validate_candidate(candidate, cases, *, extract, simulated=True):
         _, new_date_ok, new_quote_ok = after
         error = classify_review_error(expected, before[0], source=text,
                                       required_quote=gold, evidence=original.get("evidence"))
-        if (date_ok and not new_date_ok) or (date_ok and quote_ok and not new_quote_ok):
+        # 검토한 문장의 일부만 인용한 경우 문맥이 충분한지 사람이 판단한다.
+        # 원문에 있다는 이유만으로 다른 일정의 문장까지 통과시키지는 않는다.
+        short = corrected.get("evidence")
+        if (date_ok and quote_ok and new_date_ok and not new_quote_ok
+                and _quote_in(text, short) and _quote_in(gold, short)):
+            shorter_quotes.append(key)
+            group = "unresolved"
+        elif (date_ok and not new_date_ok) or (date_ok and quote_ok and not new_quote_ok):
             group = "regressions"
         elif not (new_date_ok and new_quote_ok):
             group = "unresolved"
@@ -120,6 +129,8 @@ def validate_candidate(candidate, cases, *, extract, simulated=True):
 
     if report["regressions"]:
         return result("rejected", "기존 정답 또는 근거가 훼손됐습니다.")
+    if shorter_quotes:
+        return result("needs_review", "짧아진 인용이 마감 조건을 충분히 설명하는지 확인하세요.")
     if cases[0]["id"] not in report["fixed"]:
         return result("needs_review", "원래 오류가 재현되고 개선됐는지 확인하세요.")
     has_control = any(c["id"] in report["preserved"] and c["answer_deadline"] is not None

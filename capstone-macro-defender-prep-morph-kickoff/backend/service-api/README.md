@@ -91,7 +91,8 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 
 | 메서드 | 주소 | 설명 |
 | --- | --- | --- |
-| POST | `/correction-memories` | 지침 한 버전 저장 → 201 |
+| POST | `/correction-memories` | 지침 한 버전을 후보(`candidate`)로 저장 → 201 |
+| PATCH | `/correction-memories/{id}/status` | 상태 변경 (검증됨·거절·확인 필요) |
 | GET | `/correction-memories/{id}` | 한 건 조회 |
 | GET | `/correction-memories?memory_key=&status=&error_type=` | 조건 검색 (모두 선택) |
 
@@ -110,9 +111,25 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 ```
 
 - 필수: `memory_key`, `version`(1 이상), `error_type`(대문자·숫자·밑줄), `instruction`
-- `status`: 생략하면 `candidate`. `verified`는 `validation`(검증 결과 JSON 객체)이 있어야 저장됩니다.
+- `status`: 생략하거나 `candidate`만 쓸 수 있습니다. 검증을 건너뛰고 활성화되지 않도록 `verified`는 아래 상태 변경으로만 바꿉니다.
 - `scope`: 생략하면 `{}`(범위 제한 없음)
 - `source_review_id`, `ai_call_id`: 실제로 있는 번호만 넣을 수 있습니다.
+
+상태 변경 요청 예시:
+
+```json
+{
+  "status": "verified",
+  "validation": { "checked_case_ids": ["C01", "C05"], "regression_passed": true },
+  "reason": "마감 시각 오류가 고쳐졌고 새로 틀린 사례 없음"
+}
+```
+응답: `{ "memory": { "id": 4, "version": 2, "status": "verified", "...": "..." }, "retired_memory_id": 3, "change_history_id": 1 }`
+
+- 바꿀 수 있는 지침은 `candidate`, `needs_review`뿐입니다. 그 밖의 상태면 409. 거절·폐기된 지침을 다시 쓰려면 새 버전을 저장합니다.
+- `verified`: `validation.regression_passed`가 `true`여야 합니다. 같은 `memory_key`의 기존 `verified` 버전은 같은 트랜잭션에서 `retired`가 됩니다(`retired_memory_id`). 더 새로운 버전이 이미 `verified`면 409.
+- `rejected`: 기존 `verified` 버전은 그대로 계속 쓰입니다.
+- `verified`·`rejected`는 `change_history`에 이유·검증 결과와 함께 남습니다. 로그인이 없어 주체는 `system`으로 기록합니다. `needs_review`는 판정 전이라 이력을 남기지 않습니다(`change_history_id`는 `null`).
 
 ### 읽기 요청·결과 (V4 `extraction_runs`·`extraction_conditions`, V5 `run_applied_memories`)
 
@@ -204,6 +221,7 @@ JSON 칸 이름은 `snake_case`, 시간은 한국 시간(`+09:00`)입니다.
 | 400 | `INVALID_REQUEST` | 칸끼리 맞지 않음 (예: 틀림인데 이유 없음, 다른 공고 버전의 첨부를 근거로 지정) |
 | 400 | `CHECK_VIOLATION` / `REFERENCE_NOT_FOUND` / `REQUIRED_VALUE_MISSING` | DB 규칙 위반 (`details`에 제약 이름) |
 | 404 | `NOT_FOUND` | 없는 공고·공고 버전·조건·지침 |
+| 409 | `CONFLICT` | 지금 상태에서 할 수 없는 변경 (예: 폐기된 지침을 `verified`로) |
 | 409 | `DUPLICATE` | 같은 `memory_key` + `version`이 이미 있음 |
 
 ## 아직 없는 것

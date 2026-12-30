@@ -29,8 +29,9 @@ public final class CorrectionMemoryDtos {
     public record CreateRequest(
             @NotBlank(message = "필수입니다") String memoryKey,
             @NotNull(message = "필수입니다") @Min(value = 1, message = "1 이상이어야 합니다") Integer version,
-            @Pattern(regexp = "candidate|verified|needs_review|rejected|retired",
-                    message = "candidate, verified, needs_review, rejected, retired 중 하나여야 합니다")
+            // 저장은 후보로만. 처음부터 verified로 넣으면 검증을 건너뛰고 이력도 남지 않는다.
+            @Pattern(regexp = "candidate",
+                    message = "저장할 때는 candidate만 쓸 수 있습니다 (상태 변경: PATCH /correction-memories/{id}/status)")
             String status,
             @NotBlank(message = "필수입니다")
             @Pattern(regexp = "[A-Z][A-Z0-9_]*", message = "대문자·숫자·밑줄만 쓸 수 있습니다 (예: DEADLINE_TIME_MISMATCH)")
@@ -42,6 +43,29 @@ public final class CorrectionMemoryDtos {
             Map<String, Object> validation,
             Long sourceReviewId,
             Long aiCallId
+    ) {
+    }
+
+    /**
+     * 상태 변경 요청.
+     *  - verified: validation.regression_passed = true 필수
+     *  - rejected / needs_review: validation은 있으면 저장
+     * 폐기(retired)는 직접 요청하지 않는다. 새 버전이 verified가 될 때 예전 버전이 자동으로 폐기된다.
+     */
+    public record StatusChangeRequest(
+            @NotBlank(message = "필수입니다")
+            @Pattern(regexp = "verified|rejected|needs_review", message = "verified, rejected, needs_review 중 하나여야 합니다")
+            String status,
+            Map<String, Object> validation,
+            @NotBlank(message = "필수입니다") String reason
+    ) {
+    }
+
+    /** 바뀐 지침, 이번에 폐기된 예전 버전(없으면 null), 이력 번호(needs_review면 null) */
+    public record StatusChangeResponse(
+            Response memory,
+            Long retiredMemoryId,
+            Long changeHistoryId
     ) {
     }
 

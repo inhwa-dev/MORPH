@@ -96,6 +96,84 @@ const MOCK_NOTICES = [
       },
     ],
   },
+  {
+    source_id: 1,
+    notice_id: 3,
+    notice_version_id: 4,
+    version_no: 1,
+    title: "2027년 서울 청년 마음건강 지원사업 참여자 모집",
+    agency: "서울특별시 (가상)",
+    board_name: "청년 지원 공고 (가상)",
+    posted_at: "2026-12-28T10:00:00+09:00",
+    posted_raw: "2026.12.28 10:00",
+    collected_at: "2026-12-29T03:00:00+09:00",
+    url: "https://example.org/demo-board/003",
+    documents: [
+      {
+        document_id: "body-4",
+        document_type: "html",
+        label: "본문",
+        download_status: null,
+        text:
+          "2027년 서울 청년 마음건강 지원사업 참여자 모집\n\n" +
+          "1. 지원 대상\n공고일 기준 서울시에 거주하는 만 19세 이상 39세 이하 청년\n\n" +
+          "2. 지원 내용\n전문 심리상담 8회 (1회 50분)\n\n" +
+          "3. 신청 기간\n2027. 1. 5.(화) 10:00 ~ 2027. 1. 20.(수) 18:00",
+      },
+    ],
+  },
+  {
+    source_id: 2,
+    notice_id: 4,
+    notice_version_id: 5,
+    version_no: 1,
+    title: "강남구 청년 취업 역량 강화 프로그램 참가자 모집",
+    agency: "강남구 (가상)",
+    board_name: "구청 고시·공고 (가상)",
+    posted_at: "2026-12-26",
+    posted_raw: "2026-12-26",
+    collected_at: "2026-12-27T03:00:00+09:00",
+    url: "https://example.org/demo-board/004",
+    documents: [
+      {
+        document_id: "body-5",
+        document_type: "html",
+        label: "본문",
+        download_status: null,
+        text:
+          "○ 모집 대상: 강남구에 주민등록을 둔 만 19세 ~ 29세 미취업 청년\n" +
+          "○ 모집 인원: 30명 (선착순)\n" +
+          "○ 신청 기간: 2027. 1. 15.(금)까지\n" +
+          "○ 교육 내용: 이력서·면접 코칭, 직무 특강 6회",
+      },
+    ],
+  },
+  {
+    source_id: 1,
+    notice_id: 5,
+    notice_version_id: 6,
+    version_no: 1,
+    title: "2027년 서울 청년 이사비 지원 신청 안내(~1/31)",
+    agency: "서울특별시 (가상)",
+    board_name: "청년 지원 공고 (가상)",
+    posted_at: "2026-12-30T09:00:00+09:00",
+    posted_raw: "2026.12.30 09:00",
+    collected_at: "2026-12-31T03:00:00+09:00",
+    url: "https://example.org/demo-board/005",
+    documents: [
+      {
+        document_id: "body-6",
+        document_type: "html",
+        label: "본문",
+        download_status: null,
+        text:
+          "무주택 청년 가구의 이사 비용을 1회 최대 40만 원까지 지원합니다.\n\n" +
+          "■ 대상: 만 19세 ~ 39세 무주택 청년\n" +
+          "■ 신청 방법: 청년몽땅정보통 온라인 신청\n" +
+          "■ 제출 서류: 임대차계약서, 이사 비용 영수증",
+      },
+    ],
+  },
 ];
 
 // 교정 지침 (V5 correction_memories 응답 모양)
@@ -127,6 +205,56 @@ const MOCK_MEMORIES = [
     validation: null,
     source_review_id: null,
     created_at: "2026-11-15T10:00:00+09:00",
+  },
+  {
+    id: 3,
+    memory_key: "memory-deadline-time-001",
+    version: 1,
+    status: "candidate",
+    error_type: "DEADLINE_TIME_MISMATCH",
+    field: "period",
+    applies_when: "신청 마감일을 추출할 때",
+    instruction: "원문에 마감 시각이 없으면 23:59 같은 시각을 임의로 붙이지 않고 날짜만 쓴다.",
+    scope: { source_ids: [1], condition_types: ["period"] },
+    validation: null,
+    source_review_id: 512,
+    created_at: "2026-12-29T14:10:00+09:00",
+  },
+  {
+    id: 4,
+    memory_key: "memory-deadline-date-001",
+    version: 2,
+    status: "needs_review",
+    error_type: "DEADLINE_DATE_MISMATCH",
+    field: "period",
+    applies_when: "제목과 본문의 마감일이 다를 때",
+    instruction: "제목의 '(~M/D)' 표기와 본문의 신청 기간이 다르면 본문의 신청 기간을 따르고, 본문에 없을 때만 제목을 쓴다.",
+    scope: { source_ids: [1], condition_types: ["period"] },
+    validation: {
+      is_simulated: true, regression_passed: false, models: ["simulated"],
+      checked_case_ids: ["notice-3272", "notice-3301", "notice-3315"],
+      fixed: ["notice-3272"], preserved: ["notice-3301"], regressions: [], unresolved: ["notice-3315"],
+    },
+    source_review_id: 498,
+    created_at: "2026-12-28T11:00:00+09:00",
+  },
+  {
+    id: 5,
+    memory_key: "memory-benefit-table-001",
+    version: 1,
+    status: "rejected",
+    error_type: "WRONG_TABLE_VALUE",
+    field: "benefit",
+    applies_when: "표에서 지원 기간을 읽을 때",
+    instruction: "표의 마지막 열을 지원 기간으로 읽는다.",
+    scope: { source_ids: [1], condition_types: ["benefit"], structure_type: "table" },
+    validation: {
+      is_simulated: false, regression_passed: false, models: ["claude"],
+      checked_case_ids: ["notice-2", "notice-2110", "notice-2154", "notice-2188"],
+      fixed: ["notice-2"], preserved: ["notice-2110"], regressions: ["notice-2154", "notice-2188"], unresolved: [],
+    },
+    source_review_id: 431,
+    created_at: "2026-12-20T16:30:00+09:00",
   },
 ];
 
@@ -187,6 +315,59 @@ const MOCK_RUNS = {
         { condition_id: 1023, type: "benefit", label: "적립 (확대형)", value: { self: 150000, city: 150000, years: 2 }, base_date: null,
           evidence: { document_id: "body", page: null, quote: "| 확대형 | 15만 원 | 15만 원 | 3년 |" },
           status: "needs_review", review_reason: "읽은 기간(2년)과 근거 문장(3년)이 다름" },
+        { condition_id: 1024, type: "residence", label: "거주지", value: { region: "서울특별시", districts: null }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "서울 거주 만 18세 이상 34세 이하 근로 청년" }, status: "candidate" },
+      ],
+    },
+    after: null,
+  },
+  "https://example.org/demo-board/003": {
+    before: {
+      extraction_run_id: 104,
+      status: "completed",
+      applied_memory_ids: [1],
+      conditions: [
+        { condition_id: 1031, type: "age", label: "나이", value: { min: 19, max: 39 }, base_date: "notice_date",
+          evidence: { document_id: "body", page: null, quote: "공고일 기준 서울시에 거주하는 만 19세 이상 39세 이하 청년" }, status: "verified" },
+        { condition_id: 1032, type: "residence", label: "거주지", value: { region: "서울특별시", districts: null }, base_date: "notice_date",
+          evidence: { document_id: "body", page: null, quote: "공고일 기준 서울시에 거주하는 만 19세 이상 39세 이하 청년" }, status: "verified" },
+        { condition_id: 1033, type: "period", label: "신청 기간", value: { start: "2027-01-05 10:00", end: "2027-01-20 18:00" }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "2027. 1. 5.(화) 10:00 ~ 2027. 1. 20.(수) 18:00" }, status: "verified" },
+        { condition_id: 1034, type: "benefit", label: "지원 내용", value: "전문 심리상담 8회", base_date: null,
+          evidence: { document_id: "body", page: null, quote: "전문 심리상담 8회 (1회 50분)" }, status: "candidate" },
+      ],
+    },
+    after: null,
+  },
+  "https://example.org/demo-board/004": {
+    before: {
+      extraction_run_id: 105,
+      status: "completed",
+      applied_memory_ids: [],
+      conditions: [
+        { condition_id: 1041, type: "age", label: "나이", value: { min: 19, max: 29 }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "만 19세 ~ 29세 미취업 청년" },
+          status: "needs_review", review_reason: "원문에 기준일 표현 없음" },
+        { condition_id: 1042, type: "residence", label: "거주지", value: { region: "서울특별시", districts: ["강남구"] }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "강남구에 주민등록을 둔" }, status: "candidate" },
+        { condition_id: 1043, type: "period", label: "신청 기간", value: { end: "2027-01-15" }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "2027. 1. 15.(금)까지" }, status: "candidate" },
+      ],
+    },
+    after: null,
+  },
+  "https://example.org/demo-board/005": {
+    before: {
+      extraction_run_id: 106,
+      status: "completed",
+      applied_memory_ids: [],
+      conditions: [
+        { condition_id: 1051, type: "age", label: "나이", value: { min: 19, max: 39 }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "만 19세 ~ 39세 무주택 청년" }, status: "candidate" },
+        { condition_id: 1052, type: "period", label: "신청 기간", value: { end: "2027-01-31" }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "~1/31" }, status: "candidate" },
+        { condition_id: 1053, type: "benefit", label: "지원 내용", value: { once: 400000 }, base_date: null,
+          evidence: { document_id: "body", page: null, quote: "1회 최대 40만 원까지 지원합니다." }, status: "candidate" },
       ],
     },
     after: null,
@@ -348,7 +529,7 @@ const api = {
     return request("/notices?limit=200");
   },
 
-  // GET /notices/{notice_id}/runs/latest — 아직 없음 → 예시 결과
+  // GET /notices/{notice_id}/runs/latest — 있음 (PR #9). 서버 없이 볼 때는 예시 결과
   // 응답 제안: { before: 실행, after: 실행|null }  (실행 = extraction_run_id, status, applied_memory_ids, conditions)
   async getRun(notice) {
     if (API_BASE) {
@@ -362,7 +543,7 @@ const api = {
     return mock ? { ...resolveMockRun(structuredClone(mock), notice), source: "mock" } : null;
   },
 
-  // POST /runs — 아직 없음
+  // POST /runs — 있음 (PR #9)
   async startReading(body) {
     if (API_BASE) {
       try {
@@ -375,7 +556,7 @@ const api = {
     return { extraction_run_id: null, status: "queued", saved: false };
   },
 
-  // POST /reviews — 아직 없음 (DB condition_reviews 칸 이름으로 보낸다)
+  // POST /reviews — 있음 (PR #9). DB condition_reviews 칸 이름으로 보낸다
   async submitReview(payload) {
     if (API_BASE) {
       try {
@@ -473,6 +654,11 @@ const state = {
   queueFilter: "needs_review",
   queueIndex: 0,         // 확인 목록에서 키보드로 고른 줄
   tab: "conditions",     // 공고 화면의 탭
+  profile: null,         // 공고 찾기에 넣은 나이·거주지 { age, region, district }
+  findFilter: "all",
+  serverMatches: null,   // 판정 API 결과 notice_id → 판정 (API 없으면 null)
+  allMemories: null,     // 교정 지침 화면 목록
+  corrFilter: "all",
 };
 
 const STATUS_LABEL = {
@@ -480,7 +666,7 @@ const STATUS_LABEL = {
   failed: "실패", stopped: "중지됨", candidate: "AI 제안", verified: "확인됨",
   rejected: "틀림", retired: "사용 중지", none: "읽기 전", loading: "불러오는 중",
 };
-const MEMORY_STATUS_LABEL = { ...STATUS_LABEL, candidate: "후보", verified: "적용 중" };
+const MEMORY_STATUS_LABEL = { ...STATUS_LABEL, candidate: "후보", verified: "적용 중", rejected: "거절" };
 const ERROR_LABEL = {
   MISSING_BASE_DATE: "기준일 누락", WRONG_TABLE_VALUE: "표 값 오류",
   MISSING_EXCEPTION: "예외 조건 누락", EVIDENCE_MISMATCH: "근거 불일치",
@@ -673,7 +859,8 @@ function renderNotice() {
     const a = el("a", { href: n.url, target: "_blank", rel: "noopener" }, "원문 보기");
     meta.append(a);
   }
-  $("#notice-title").textContent = n.title;
+  renderTitle();
+  $("#back-find").hidden = !state.profile;
 
   const run = runOf(n);
   const st = $("#run-status");
@@ -722,6 +909,9 @@ function renderConditions() {
     return;
   }
 
+  const summary = matchSummaryCard();
+  if (summary) box.append(summary);
+
   $("#applied-memory").textContent = run.applied_memory_ids.length
     ? `조건 ${run.conditions.length}개 · 교정 기억 ${run.applied_memory_ids.length}개 적용`
     : `조건 ${run.conditions.length}개 · 교정 기억 없음`;
@@ -729,6 +919,7 @@ function renderConditions() {
   run.conditions.forEach((c, i) => {
     const doc = state.current.documents.find((d) => d.document_id === c.evidence.document_id);
     const quoteFound = !!(doc?.text && c.evidence.quote && doc.text.includes(c.evidence.quote));
+    const inTitle = !quoteFound && quoteInTitle(c, state.current);
     const reviewed = findReview(c, run);
     const status = conditionStatus(c, run);
     const where = c.evidence.document_id === state.docId ? "" : ` (${doc ? docLabel(doc) : "문서 없음"}${c.evidence.page ? ` ${c.evidence.page}쪽` : ""})`;
@@ -742,8 +933,8 @@ function renderConditions() {
       ]),
       el("p", { class: "note-value" }, fmtValue(c)),
       baseDateLine(c),
-      where ? el("p", { class: "note-sub" }, `근거${where}`) : null,
-      quoteFound ? null : el("p", { class: "note-warn" }, "근거 문장이 원문에 없음"),
+      inTitle ? el("p", { class: "note-sub" }, "근거: 공고 제목") : where ? el("p", { class: "note-sub" }, `근거${where}`) : null,
+      quoteFound || inTitle ? null : el("p", { class: "note-warn" }, "근거 문장이 원문에 없음"),
       c.review_reason ? el("p", { class: "note-why" }, `검토 필요: ${c.review_reason}`) : null,
       reviewed ? el("p", { class: "note-mine" }, reviewed.payload.verdict === "correct"
         ? "검토: 맞음"
@@ -771,8 +962,38 @@ function selectCondition(c) {
   renderDocTabs();
   renderConditions();
   renderSource();
-  const m = $(`.sheet mark[data-cid="${c.condition_id}"]`);
+  const m = $(`.sheet mark[data-cid="${c.condition_id}"]`) || $(`#notice-title mark[data-cid="${c.condition_id}"]`);
   if (m) m.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+// 마감일이 제목에만 있는 공고가 있다 (예: "… 참가자 모집(~11/12)"). 실행기는 제목도 AI에 넘기고,
+// 이때 근거는 본문 문서로 오므로 본문에 없으면 제목에서 찾는다
+function quoteInTitle(c, notice) {
+  const q = c.evidence?.quote;
+  if (!q || !notice?.title?.includes(q)) return false;
+  const doc = notice.documents.find((d) => d.document_id === c.evidence.document_id);
+  return !doc?.text?.includes(q);
+}
+
+// 제목에 근거가 있는 조건은 제목에 형광펜을 단다
+function renderTitle() {
+  const n = state.current;
+  const box = $("#notice-title");
+  if (!n) return;
+  const run = runOf(n);
+  let html = escapeHtml(n.title);
+  (run?.conditions || []).forEach((c, i) => {
+    const doc = n.documents.find((d) => d.document_id === c.evidence.document_id);
+    if (doc?.text?.includes(c.evidence.quote) || !quoteInTitle(c, n)) return;
+    const eq = escapeHtml(c.evidence.quote);
+    if (!html.includes(eq) || html.includes(`data-cid="${c.condition_id}"`)) return;
+    const cls = [conditionStatus(c, run) === "needs_review" ? "review" : "", String(state.selectedConditionId) === String(c.condition_id) ? "active" : ""].join(" ");
+    html = html.replace(eq, `<mark data-cid="${c.condition_id}" class="${cls}">${eq}<sup>${i + 1}</sup></mark>`);
+  });
+  box.innerHTML = html;
+  box.querySelectorAll("mark").forEach((m) => {
+    m.onclick = () => selectCondition(run.conditions.find((c) => String(c.condition_id) === m.dataset.cid));
+  });
 }
 
 function renderSource() {
@@ -790,6 +1011,7 @@ function renderSource() {
   }
 
   // 이 문서에 근거가 있는 조건마다 형광펜과 각주 번호를 단다
+  renderTitle();
   const run = runOf(state.current);
   let html = escapeHtml(doc.text);
   (run?.conditions || []).forEach((c, i) => {
@@ -856,6 +1078,18 @@ function describe(c) {
   return c.base_date ? `${BASE_DATE_LABEL[c.base_date] || c.base_date} ${v}` : `${v} (기준일 없음)`;
 }
 
+// 이 검토로 만들어진 교정 후보가 있으면 상태를 보여 준다 (correction_memories.source_review_id)
+function candidateLine(r) {
+  if (r.payload.verdict !== "wrong") return null;
+  const m = r.meta.review_id != null ? (state.allMemories || []).find((x) => x.source_review_id === r.meta.review_id) : null;
+  if (!m) return el("p", { class: "muted" }, r.meta.saved ? "교정 후보 만들기 대기 중 (실행기가 만들어요)" : null);
+  const b = linkBtn(`교정 후보 #${m.id} · ${MEMORY_STATUS_LABEL[m.status] || m.status} · ${fmtValidation(m.validation)}`, "", () => {
+    state.corrFilter = "all";
+    location.hash = "#/corrections";
+  });
+  return el("p", {}, b);
+}
+
 function renderReviews() {
   renderReviewTools();
   const box = $("#review-list");
@@ -874,6 +1108,7 @@ function renderReviews() {
       el("p", { class: r.meta.saved ? "saved" : "unsaved" }, r.meta.saved
         ? `서버 저장됨 · review_id ${r.meta.review_id}`
         : "서버 저장 안 됨 (검토 저장 API 준비 전, 이 화면에만 기록)"),
+      candidateLine(r),
       el("details", {}, [el("summary", {}, "POST /reviews 전송 데이터"), el("pre", {}, JSON.stringify(p, null, 2))]),
     ]));
   }
@@ -1005,7 +1240,7 @@ async function submitReview(formData) {
     reason: formData.get("reason"),
   };
   const saved = await saveReview(notice, c, run, payload);
-  toast(saved ? "검토 저장됨" : "검토 기록됨 (서버 저장 API 준비 전)");
+  toast(saved ? "검토 저장됨 · 실행기가 교정 후보를 만들면 ‘교정 지침’에 나와요" : "검토 기록됨 (서버 저장 API 준비 전)");
 }
 
 async function quickVerify(c, run, notice = state.current) {
@@ -1359,11 +1594,12 @@ async function resendUnsavedReviews() {
 /* 페이지 이동 (#/notices, #/queue, #/eval, #/crawl)                     */
 /* ------------------------------------------------------------------ */
 
-const PAGES = ["notices", "queue", "eval", "crawl"];
+const PAGES = ["find", "notices", "queue", "corrections", "eval", "crawl"];
 
+// 주소가 없으면 공고 찾기(사용자 첫 화면)부터
 function currentPageFromHash() {
   const p = location.hash.replace(/^#\/?/, "").split("/")[0];
-  return PAGES.includes(p) ? p : "notices";
+  return PAGES.includes(p) ? p : "find";
 }
 
 // 주소 #/notices/{notice_id}/{탭} 에서 공고와 탭을 읽는다 (새로고침·링크 공유 시 같은 화면)
@@ -1402,6 +1638,8 @@ async function showPage(page) {
     if (tab && tab !== state.tab) setTab(tab);
     syncHash();
   }
+  if (page === "find") renderFind();
+  if (page === "corrections") await loadCorrections();
   if (page === "queue") renderQueue();
   if (page === "eval") await loadEvaluation();
   if (page === "crawl") await loadCrawl();
@@ -1730,7 +1968,7 @@ function renderCrawl(sources, runs, failures) {
   box.append(grid);
 
   box.append(el("h2", { class: "section-title" }, "최근 수집 실행"));
-  const t = el("table", { class: "card eval-table crawl-table" });
+  const t = el("table", { class: "card eval-table crawl-table", tabindex: "0", "aria-label": "수집 기록" });
   t.append(el("thead", {}, el("tr", {}, ["실행", "출처", "시작", "걸린 시간", "상태", "찾음", "새 공고", "수정", "실패"].map((h) => el("th", { scope: "col" }, h)))));
   const tb = el("tbody");
   for (const r of runs.data) {
@@ -1878,9 +2116,12 @@ function fmtValue(c) {
     switch (c.type) {
       case "age": return `만 ${v.min}~${v.max}세`;
       case "period": return v.start ? `${fmtPoint(v.start)} ~ ${fmtPoint(v.end)}` : `${fmtPoint(v.end)}까지`;
+      case "residence":
+        return `${v.region}${v.districts?.length ? ` ${v.districts.join("·")}` : ""} 거주`;
       case "income": return [`청년가구 ${v.youth_household}`, `원가구 ${v.origin_household}`, v.exclude && `${v.exclude} 제외`].filter(Boolean).join(", ");
       case "benefit":
         if (v.monthly) return `월 ${won(v.monthly)}, 최장 ${v.months}개월`;
+        if (v.once) return `1회 최대 ${won(v.once)}`;
         return `본인 ${won(v.self)} + 시 ${won(v.city)}, ${v.years}년`;
     }
   } catch (e) { /* 모양이 예상과 다르면 아래로 */ }
@@ -1915,6 +2156,367 @@ function toast(msg) {
 /* 시작                                                                 */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* 공고 찾기: 나이·거주지를 넣으면 공고 조건과 비교해 일치·불일치·확인 필요와 이유를 보여 준다 */
+/* ------------------------------------------------------------------ */
+
+const REGIONS = ["서울특별시", "부산광역시", "대구광역시", "인천광역시", "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
+  "경기도", "강원특별자치도", "충청북도", "충청남도", "전북특별자치도", "전라남도", "경상북도", "경상남도", "제주특별자치도"];
+const SEOUL_DISTRICTS = ["강남구", "강동구", "강북구", "강서구", "관악구", "광진구", "구로구", "금천구", "노원구", "도봉구", "동대문구",
+  "동작구", "마포구", "서대문구", "서초구", "성동구", "성북구", "송파구", "양천구", "영등포구", "용산구", "은평구", "종로구", "중구", "중랑구"];
+const MATCH_LABEL = { match: "일치", mismatch: "불일치", needs_check: "확인 필요" };
+const MATCH_ORDER = { match: 0, needs_check: 1, mismatch: 2 };
+const PROFILE_KEY = "morph-profile";
+// 판정에 쓰는 조건. 백엔드 판정 API(제안: POST /matches)도 같은 세 가지를 같은 규칙으로 본다
+const MATCH_TYPES = ["age", "residence", "period"];
+
+function loadProfile() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || "null");
+    if (p && typeof p === "object") return { age: Number.isInteger(p.age) ? p.age : null, region: p.region || "", district: p.district || "" };
+  } catch (e) { /* 저장값이 깨졌으면 새로 */ }
+  return null;
+}
+function saveProfile(p) {
+  state.profile = p;
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch (e) { /* 저장 못 해도 이번 화면에선 쓴다 */ }
+}
+function profileText(p) {
+  if (!p) return "";
+  return [p.age != null ? `만 ${p.age}세` : null, p.region ? `${p.region}${p.district ? ` ${p.district}` : ""}` : null].filter(Boolean).join(" · ");
+}
+
+// "2027-01-20 18:00" → 그 시각, "2027-01-20" → 그날 23:59:59 (공고에 시각이 없으면 그날 끝까지로 본다)
+function deadlineDate(v) {
+  const { date, time } = splitDeadline(typeof v === "string" ? v.replace(/T(\d{2}:\d{2}).*$/, " $1") : v);
+  if (!date) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time ? time.split(":").map(Number) : [23, 59];
+  return new Date(y, m - 1, d, hh, mm, time ? 0 : 59);
+}
+function dday(end, now = new Date()) {
+  const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const b = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  const n = Math.round((b - a) / 86400000);
+  return n === 0 ? "오늘 마감" : `D-${n}`;
+}
+
+// AI가 읽은 값을 그대로 믿어도 되는지: 검토에서 틀렸거나 확인 필요로 남은 값은 판정 근거로 쓰지 않는다
+function untrusted(c, run) {
+  const st = conditionStatus(c, run);
+  if (st === "rejected") return "검토에서 틀린 값으로 표시됨";
+  if (st === "needs_review") return `AI가 읽은 값을 확인하는 중${c.review_reason ? ` (${c.review_reason})` : ""}`;
+  return null;
+}
+
+function checkAge(c, run, p) {
+  if (p.age == null) return ["needs_check", "나이를 입력하면 확인할 수 있어요"];
+  if (!c) return ["needs_check", "원문에서 나이 조건을 찾지 못했어요. 원문을 확인해 주세요"];
+  const { min, max } = c.value || {};
+  if (!Number.isFinite(min) && !Number.isFinite(max)) return ["needs_check", "나이 조건을 숫자로 읽지 못했어요"];
+  const range = fmtValue(c);
+  if ((Number.isFinite(min) && p.age < min) || (Number.isFinite(max) && p.age > max)) return ["mismatch", `${range} 대상이에요 (입력 만 ${p.age}세)`];
+  const doubt = untrusted(c, run);
+  if (doubt) return ["needs_check", `${range} 대상이지만 ${doubt}`];
+  if (!c.base_date && (p.age === min || p.age === max)) return ["needs_check", `${range} 대상인데 기준일이 없어 생일에 따라 달라질 수 있어요`];
+  return ["match", `${c.base_date ? `${BASE_DATE_LABEL[c.base_date] || c.base_date} ` : ""}${range} 대상이에요 (입력 만 ${p.age}세)`];
+}
+
+function checkResidence(c, run, p) {
+  if (!p.region) return ["needs_check", "사는 곳을 입력하면 확인할 수 있어요"];
+  if (!c) return ["needs_check", "원문에서 거주지 조건을 찾지 못했어요. 제한이 없는지 원문을 확인해 주세요"];
+  const v = c.value || {};
+  const target = fmtValue(c);
+  if (v.region && v.region !== p.region) return ["mismatch", `${target}자 대상이에요 (입력 ${p.region})`];
+  if (v.districts?.length) {
+    if (!p.district) return ["needs_check", `${target}자 대상이에요. 구를 입력하면 확인할 수 있어요`];
+    if (!v.districts.includes(p.district)) return ["mismatch", `${target}자 대상이에요 (입력 ${p.district})`];
+  }
+  const doubt = untrusted(c, run);
+  if (doubt) return ["needs_check", `${target}자 대상이지만 ${doubt}`];
+  return ["match", `${target}자 대상이에요`];
+}
+
+function checkPeriod(c, run, now) {
+  if (!c) return ["needs_check", "원문에서 신청 기간을 찾지 못했어요"];
+  const end = deadlineDate(c.value?.end);
+  if (!end) return ["needs_check", "마감일을 날짜로 읽지 못했어요"];
+  if (end < now) return ["mismatch", `${fmtPoint(c.value.end)}에 마감됐어요`];
+  const start = c.value?.start ? deadlineDate(c.value.start) : null;
+  const doubt = untrusted(c, run);
+  const when = start && start > now ? `${fmtPoint(c.value.start)}부터 ${fmtPoint(c.value.end)}까지` : `${fmtPoint(c.value.end)}까지`;
+  if (doubt) return ["needs_check", `${when} 신청이지만 ${doubt}`];
+  return ["match", `${when} 신청할 수 있어요 (${dday(end, now)})`];
+}
+
+// 화면에서 계산하는 판정. 백엔드 판정 API가 생기면 그 결과를 쓰고, 없을 때만 이걸 쓴다
+function matchNotice(notice, p, now = new Date()) {
+  const run = runOf(notice);
+  if (run === undefined) return { overall: "loading", checks: [] };
+  const conds = run?.conditions || [];
+  const pick = (type) => conds.find((c) => c.type === type && conditionStatus(c, run) !== "rejected")
+    || conds.find((c) => c.type === type);
+  const rows = [
+    ["age", checkAge(pick("age"), run, p)],
+    ["residence", checkResidence(pick("residence"), run, p)],
+    ["period", checkPeriod(pick("period"), run, now)],
+  ];
+  const checks = rows.map(([type, [result, reason]]) => ({
+    condition_type: type, extraction_condition_id: pick(type)?.condition_id ?? null, result, reason,
+  }));
+  if (!run) checks.forEach((x) => { x.result = "needs_check"; x.reason = "아직 AI가 이 공고를 읽지 않았어요"; });
+  const overall = checks.some((x) => x.result === "mismatch") ? "mismatch"
+    : checks.some((x) => x.result === "needs_check") ? "needs_check" : "match";
+  const end = deadlineDate(pick("period")?.value?.end);
+  return { overall, checks, end, expired: !!end && end < now };
+}
+
+// 목록 카드 맨 위 한 줄: 맞으면 좋은 점, 아니면 걸리는 이유 하나
+function headline(m) {
+  const name = (t) => (t === "period" ? "신청 기간" : CONDITION_NAME[t]);
+  if (m.overall === "match") return "나이·거주지 조건이 맞고 지금 신청할 수 있어요";
+  const bad = m.checks.find((x) => x.result === "mismatch");
+  if (bad) return bad.condition_type === "period" ? "신청 기간이 지났어요" : `${name(bad.condition_type)} 조건이 맞지 않아요`;
+  const unsure = m.checks.filter((x) => x.result === "needs_check").map((x) => name(x.condition_type));
+  return `${unsure.join("·")} 확인이 필요해요`;
+}
+
+function matchesFor(profile) {
+  const p = profile || { age: null, region: "", district: "" };
+  return state.notices.map((n) => {
+    const server = state.serverMatches?.get(n.notice_id);
+    const m = server || matchNotice(n, p);
+    return { notice: n, ...m };
+  });
+}
+
+function setupFind() {
+  const form = $("#profile-form");
+  for (const r of REGIONS) form.region.append(el("option", { value: r }, r));
+  for (const d of SEOUL_DISTRICTS) form.district.append(el("option", { value: d }, d));
+  const syncDistrict = () => {
+    const seoul = form.region.value === "서울특별시";
+    form.district.disabled = !seoul;
+    $("#district-field").hidden = !seoul;
+    if (!seoul) form.district.value = "";
+  };
+  form.region.onchange = syncDistrict;
+  const p = state.profile;
+  if (p) {
+    form.age.value = p.age ?? "";
+    form.region.value = p.region;
+    syncDistrict();
+    form.district.value = p.district;
+  } else syncDistrict();
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const age = form.age.value === "" ? null : Number(form.age.value);
+    saveProfile({ age: Number.isInteger(age) ? age : null, region: form.region.value, district: form.district.value });
+    state.findFilter = "all";
+    loadServerMatches().then(renderFind);
+    toast("내 조건으로 공고를 다시 골랐어요");
+  });
+  document.querySelectorAll(".find-filter").forEach((b) => {
+    b.onclick = () => { state.findFilter = b.dataset.filter; renderFind(); };
+  });
+}
+
+// 백엔드 판정 API (제안: POST /matches). 없으면 화면에서 계산한다
+async function loadServerMatches() {
+  state.serverMatches = null;
+  if (!API_BASE || !state.profile) return;
+  const { age, region, district } = state.profile;
+  try {
+    const res = await request("/matches", { method: "POST", body: JSON.stringify({ age, residence: { region, district: district || null } }) });
+    state.serverMatches = new Map((res.items || []).map((x) => [x.notice_id, {
+      overall: x.overall, checks: x.checks || [],
+      end: deadlineDate(x.deadline), expired: !!x.deadline && deadlineDate(x.deadline) < new Date(),
+    }]));
+  } catch (e) {
+    if (!(e instanceof ApiError && e.notImplemented)) showError(e);
+  }
+}
+
+function renderFind() {
+  const p = state.profile;
+  $("#find-who").textContent = p ? `${profileText(p) || "입력 없음"} 기준` : "나이와 사는 곳을 넣어 주세요";
+  const all = matchesFor(p).filter((m) => m.overall !== "loading");
+  const loading = state.notices.length - all.length;
+  const count = (k) => all.filter((m) => m.overall === k).length;
+  document.querySelectorAll(".find-filter").forEach((b) => {
+    const k = b.dataset.filter;
+    b.setAttribute("aria-pressed", String(k === state.findFilter));
+    b.querySelector(".count").textContent = k === "all" ? all.length : count(k);
+  });
+  $("#find-source").replaceChildren(...[
+    state.serverMatches ? null : el("span", { class: "chip warn", title: "판정 API(POST /matches)가 아직 없어 화면에서 같은 규칙으로 계산합니다" }, "화면에서 계산한 판정"),
+    loading ? el("span", { class: "muted" }, `공고 ${loading}건 불러오는 중…`) : null,
+  ].filter(Boolean));
+
+  const list = all
+    .filter((m) => state.findFilter === "all" || m.overall === state.findFilter)
+    .sort((a, b) => (a.expired - b.expired) || (MATCH_ORDER[a.overall] - MATCH_ORDER[b.overall])
+      || ((a.end?.getTime() ?? Infinity) - (b.end?.getTime() ?? Infinity)));
+  const box = $("#find-list");
+  box.innerHTML = "";
+  if (!list.length) {
+    box.append(el("li", { class: "card find-empty" }, all.length ? `‘${MATCH_LABEL[state.findFilter]}’ 공고가 없어요.` : "공고가 아직 없어요."));
+    return;
+  }
+  for (const m of list) box.append(findCard(m));
+}
+
+function findCard(m) {
+  const n = m.notice;
+  const open = () => openFromFind(n.notice_id);
+  const title = el("button", { type: "button", class: "find-title" }, n.title);
+  title.onclick = open;
+  const card = el("li", { class: `card find-card m-${m.overall}` }, [
+    el("div", { class: "find-top" }, [
+      el("span", { class: `verdict v-${m.overall}` }, MATCH_LABEL[m.overall]),
+      m.end && !m.expired ? el("span", { class: "dday" }, dday(m.end)) : m.expired ? el("span", { class: "dday off" }, "마감") : null,
+      el("span", { class: "find-agency" }, `${n.agency} · ${fmtPosted(n)} 게시`),
+      isDemo(n) ? el("span", { class: "demo" }, "가상 공고") : null,
+    ]),
+    el("h2", {}, title),
+    el("p", { class: "find-why" }, headline(m)),
+    el("ul", { class: "reasons" }, m.checks.map((x) => el("li", { class: `r-${x.result}` }, [
+      el("span", { class: "r-name" }, x.condition_type === "period" ? "신청 기간" : CONDITION_NAME[x.condition_type]),
+      el("span", { class: "r-text" }, x.reason),
+      el("span", { class: "r-res" }, MATCH_LABEL[x.result]),
+    ]))),
+    el("div", { class: "find-actions" }, [linkBtn("원문과 근거 보기", "", open)]),
+  ]);
+  return card;
+}
+
+function openFromFind(noticeId) {
+  state.fromFind = true;
+  setTab("conditions");
+  location.hash = `#/notices/${noticeId}/conditions`;
+}
+
+// 공고 상세에 붙는 "내 조건과 비교" 카드
+function matchSummaryCard() {
+  const p = state.profile;
+  if (!p || runOf(state.current) === undefined) return null;
+  const m = state.serverMatches?.get(state.current.notice_id) || matchNotice(state.current, p);
+  const run = runOf(state.current);
+  return el("li", { class: `match-card m-${m.overall}` }, [
+    el("div", { class: "match-head" }, [
+      el("span", { class: `verdict v-${m.overall}` }, MATCH_LABEL[m.overall]),
+      el("span", { class: "match-who" }, `내 조건 ${profileText(p)}`),
+    ]),
+    el("ul", { class: "reasons" }, m.checks.map((x) => {
+      const c = run?.conditions.find((y) => y.condition_id === x.extraction_condition_id);
+      const li = el("li", { class: `r-${x.result}${c ? " linked" : ""}` }, [
+        el("span", { class: "r-name" }, x.condition_type === "period" ? "신청 기간" : CONDITION_NAME[x.condition_type]),
+        el("span", { class: "r-text" }, x.reason),
+        el("span", { class: "r-res" }, MATCH_LABEL[x.result]),
+      ]);
+      if (c) {
+        li.tabIndex = 0;
+        li.title = "근거 문장 보기";
+        li.onclick = () => selectCondition(c);
+        li.onkeydown = (e) => { if (e.key === "Enter") selectCondition(c); };
+      }
+      return li;
+    })),
+  ]);
+}
+
+/* ------------------------------------------------------------------ */
+/* 교정 지침: 검토에서 만든 후보와 교정 전후 검증 결과                       */
+/* ------------------------------------------------------------------ */
+
+const CORR_FILTERS = ["all", "candidate", "needs_review", "verified", "rejected", "retired"];
+const VALIDATION_GROUPS = [
+  ["fixed", "개선", "교정 후 맞게 바뀐 공고"],
+  ["preserved", "유지", "원래 맞았고 교정 후에도 맞은 공고"],
+  ["regressions", "훼손", "원래 맞았는데 교정 후 틀린 공고"],
+  ["unresolved", "미해결", "교정 후에도 틀리거나 판단이 필요한 공고"],
+];
+const STATUS_NOTE = {
+  candidate: "검증 전이에요. 실행기의 검증 명령이 같은 출처 공고로 교정 전후를 비교해요.",
+  needs_review: "자동으로 판정하지 못해 사람이 확인해야 해요.",
+  verified: "검증을 통과해 다음 읽기에 적용돼요.",
+  rejected: "검증에서 기존 정답을 훼손해 쓰지 않아요.",
+  retired: "새 버전이 적용되면서 사용을 멈췄어요.",
+};
+
+async function loadCorrections() {
+  const box = $("#corr-list");
+  if (!state.allMemories) box.replaceChildren(el("div", { class: "card compare-empty" }, "불러오는 중…"));
+  try {
+    state.allMemories = await api.listMemories();
+  } catch (e) {
+    state.allMemories = state.allMemories || [];
+    showError(e);
+  }
+  renderCorrections();
+}
+
+function renderCorrections() {
+  const all = state.allMemories || [];
+  const box = $("#corr-list");
+  document.querySelectorAll(".corr-filter").forEach((b) => {
+    const k = b.dataset.filter;
+    b.setAttribute("aria-pressed", String(k === state.corrFilter));
+    b.querySelector(".count").textContent = k === "all" ? all.length : all.filter((m) => m.status === k).length;
+  });
+  $("#corr-source").replaceChildren(...[API_BASE ? null : exampleBadge("mock")].filter(Boolean));
+  const list = all.filter((m) => state.corrFilter === "all" || m.status === state.corrFilter)
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  box.innerHTML = "";
+  if (!list.length) {
+    box.append(el("div", { class: "card compare-empty" }, state.corrFilter === "all"
+      ? "아직 교정 지침이 없어요. 공고 검토에서 ‘틀림’으로 고치면 실행기가 후보를 만들어요."
+      : `‘${MEMORY_STATUS_LABEL[state.corrFilter]}’ 상태의 교정 지침이 없어요.`));
+    return;
+  }
+  for (const m of list) box.append(correctionCard(m));
+}
+
+function correctionCard(m) {
+  const v = m.validation;
+  const review = m.source_review_id != null ? state.reviews.find((r) => r.meta.review_id === m.source_review_id) : null;
+  const from = review
+    ? (() => { const b = linkBtn(`검토 #${m.source_review_id} · ${review.meta.notice_title} · ${review.meta.label}`, "", () => goToCondition(review.meta.notice_id, review.payload.extraction_condition_id)); return b; })()
+    : m.source_review_id != null ? el("span", {}, `검토 #${m.source_review_id}에서 만들어짐`) : el("span", {}, "직접 등록");
+  return el("article", { class: `card corr-card s-${m.status}` }, [
+    el("div", { class: "corr-top" }, [
+      el("span", { class: "tag" }, MEMORY_STATUS_LABEL[m.status] || m.status),
+      el("span", { class: "corr-key" }, `${m.memory_key} v${m.version}`),
+      el("span", { class: "corr-err" }, ERROR_LABEL[m.error_type] || m.error_type),
+    ]),
+    el("h2", { class: "corr-instr" }, m.instruction),
+    el("p", { class: "scope" }, [m.applies_when, `적용 범위 ${fmtScope(m.scope)}`].filter(Boolean).join(" · ")),
+    el("p", { class: "scope corr-from" }, ["출처: ", from, m.created_at ? ` · ${fmtTime(m.created_at)}` : ""]),
+    validationBlock(m, v),
+  ]);
+}
+
+function validationBlock(m, v) {
+  const note = el("p", { class: "corr-note" }, STATUS_NOTE[m.status] || "");
+  if (!v) return el("div", { class: "corr-val none" }, [el("h3", {}, "검증 결과"), el("p", { class: "muted" }, "아직 검증하지 않았어요."), note]);
+  const hasGroups = VALIDATION_GROUPS.some(([k]) => Array.isArray(v[k]));
+  const checked = v.checked_case_ids?.length || 0;
+  return el("div", { class: "corr-val" }, [
+    el("div", { class: "corr-val-head" }, [
+      el("h3", {}, "검증 결과"),
+      el("span", { class: `pass ${v.regression_passed ? "ok" : "no"}` }, v.regression_passed ? "회귀 검사 통과" : "회귀 검사 미통과"),
+      v.is_simulated ? el("span", { class: "chip warn", title: "실제 AI 호출 없이 정해진 응답으로 돌린 검증이라 상태를 바꾸지 않아요" }, "모의 검증") : null,
+      checked ? el("span", { class: "muted" }, `공고 ${checked}건 비교`) : null,
+    ]),
+    hasGroups ? el("dl", { class: "val-groups" }, VALIDATION_GROUPS.map(([k, name, desc]) => el("div", { class: `vg vg-${k}`, title: desc }, [
+      el("dt", {}, name),
+      el("dd", {}, String(v[k]?.length || 0)),
+      v[k]?.length ? el("dd", { class: "vg-ids" }, v[k].join(", ")) : null,
+    ]))) : null,
+    note,
+  ]);
+}
+
 async function loadNotices() {
   try {
     state.notices = await api.listNotices();
@@ -1942,6 +2544,7 @@ async function prefetchRuns() {
         updateQueueCount();
         renderNoticeList();
         if (state.page === "queue") renderQueue();
+        if (state.page === "find") renderFind();
       }
     }
   };
@@ -2041,6 +2644,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (e.target.returnValue === "submit") submitReview(new FormData($("#review-form")));
   });
   $("#memory-filter").onchange = (e) => { state.memoryFilter = e.target.value; loadMemories(); };
+  document.querySelectorAll(".corr-filter").forEach((b) => {
+    b.onclick = () => { state.corrFilter = b.dataset.filter; renderCorrections(); };
+  });
+  state.profile = loadProfile();
+  setupFind();
 
   loadStoredReviews();
   await loadNotices();
@@ -2055,5 +2663,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   else $("#empty-state").textContent = "공고가 없습니다. 수집 프로그램이 공고를 넣었는지, 개발용 가상 공고(sample_notices.sql)를 넣었는지 확인하세요.";
   await showPage(currentPageFromHash());
   loadMemories();
-  prefetchRuns();
+  api.listMemories().then((m) => { state.allMemories = m; if (state.page === "corrections") renderCorrections(); }).catch(() => {});
+  await loadServerMatches();
+  await prefetchRuns();
+  if (state.page === "find") renderFind();
 });

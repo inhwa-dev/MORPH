@@ -5,7 +5,7 @@
 
 흐름 (실행 하나)
   1. 꺼내기   [짧은 트랜잭션] queued 하나를 running으로 바꾸고, 적용할 검증된 교정 지침을 골라 기록
-  2. 분석     [트랜잭션 밖]   공고 본문 + 첨부 글자로 원문을 만들어 추출 AI(extract)를 부름
+  2. 분석     [트랜잭션 밖]   공고 제목 + 본문 + 첨부 글자로 원문을 만들어 추출 AI(extract)를 부름
   3. 저장     [짧은 트랜잭션] 조건 저장, AI 호출 기록, 실행을 completed로 (실패하면 failed + 이유)
 
 왜 이렇게 나눴나
@@ -98,19 +98,21 @@ EXTRACTORS = {"llm": extract_with_llm, "regex": extract_with_regex}
 # ---------------------------------------------------------------------------
 @dataclass
 class Source:
-    text: str                                            # 추출 AI에 넘기는 원문 (본문 + 첨부)
+    text: str                                            # 추출 AI에 넘기는 원문 (제목 + 본문 + 첨부)
     body: str
     attachments: list[tuple[int, str]] = field(default_factory=list)   # (첨부 id, 뽑힌 글자)
 
 
 def build_source(conn, version_id: int) -> Source:
-    body = conn.execute("SELECT body_text FROM notice_versions WHERE id = %s", (version_id,)).fetchone()["body_text"]
+    notice = conn.execute("SELECT title, body_text FROM notice_versions WHERE id = %s", (version_id,)).fetchone()
+    body = notice["body_text"]
     rows = conn.execute("""
         SELECT id, original_name, extracted_text
           FROM notice_attachments
          WHERE notice_version_id = %s AND extracted_text IS NOT NULL
          ORDER BY id""", (version_id,)).fetchall()
-    parts = [body]
+    # 마감일이 제목에만 있는 공고가 있어("… 참가자 모집(~11/12)") 제목도 함께 넘긴다
+    parts = [f"[제목] {notice['title']}", body]
     attachments = []
     for a in rows:
         parts.append(f"[첨부: {a['original_name']}]\n{a['extracted_text']}")
@@ -119,7 +121,7 @@ def build_source(conn, version_id: int) -> Source:
 
 
 def locate_evidence(src: Source, evidence: str) -> int | None:
-    """근거 문장이 첨부 글자에만 있으면 그 첨부 id를 돌려준다. 본문에 있거나 못 찾으면 None(=본문)."""
+    """근거 문장이 첨부 글자에만 있으면 그 첨부 id를 돌려준다. 본문에 있거나, 제목에만 있거나, 못 찾으면 None(=본문)."""
     if not evidence:
         return None
     needle = extract_notice.normalize(evidence)

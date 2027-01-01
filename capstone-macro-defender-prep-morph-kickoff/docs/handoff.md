@@ -65,6 +65,40 @@
 
 검토 결과 예를 들어 기준일이 빠진 것이 확인되면 `MISSING_BASE_DATE`로 기록합니다. `candidate`는 AI가 제시한 값이며, 검증 과정에서 `verified`, `needs_review`, `rejected`로 판정합니다.
 
+## 마감일·나이·거주지 추출 결과
+
+추출 AI의 `extract()`가 돌려주는 모양입니다. 기존 마감일 칸은 그대로 두고 `age`, `residence`를 더합니다. 실행기가 이 값을 검사해 DB에 저장하고, 공고 찾기(`POST /matches`)가 같은 값을 비교에 씁니다.
+
+```json
+{
+  "application_deadline": "2027-01-20 18:00",
+  "evidence": "2027. 1. 5.(화) 10:00 ~ 2027. 1. 20.(수) 18:00",
+  "evidence_in_source": true,
+  "format_ok": true,
+  "age": {
+    "value": {"min": 19, "max": 39},
+    "base_date": "notice_date",
+    "evidence": "공고일 기준 서울시에 거주하는 만 19세 이상 39세 이하 청년"
+  },
+  "residence": {
+    "value": {"region": "서울특별시", "districts": ["강남구"]},
+    "evidence": "강남구에 주민등록을 둔"
+  }
+}
+```
+
+| 경우 | 값 |
+| --- | --- |
+| 원문에서 못 찾음 | `"value": null`. 추측하지 않음 |
+| 원문에 "제한 없음"이라고 적혀 있음 | `"value": {"unrestricted": true}`. 못 찾은 것과 구분 |
+| 만 19세 이상 (상한 없음) | `{"min": 19, "max": null}` |
+| 구 제한 없음 | `"districts": null` |
+| 지역이 여러 시·도이거나 "또는 서울 소재 직장인"처럼 거주지만으로 판단할 수 없음 | `"value": null`, `evidence`에 그 문장. 사람이 확인 |
+| 나이 기준일 | 공고일 `notice_date`, 신청일 `apply_date`, 적혀 있지 않으면 `null` |
+
+- `region`은 시·도 이름입니다. `서울`, `서울시`처럼 줄여 써도 비교할 때 같은 곳으로 봅니다.
+- `evidence`는 원문 문장을 그대로 복사합니다. 실행기가 원문에 있는지 확인합니다.
+
 ## 저장할 교정 기억
 
 ```json

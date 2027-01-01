@@ -51,9 +51,14 @@ import baseline_regex                                    # noqa: E402  (규칙 �
 import extract_notice                                    # noqa: E402  (LLM 추출)
 from select_correction import select_verified_memories   # noqa: E402  (지침 고르기)
 
-FIELD = "application_deadline"   # 지금 추출 AI가 뽑는 항목은 신청 마감일 하나
+FIELD = "application_deadline"   # 신청 마감일. 교정 지침은 지금 이 항목에만 있다
 CONDITION_TYPE = "period"        # 프론트 화면이 이미 쓰는 조건 종류(신청 기간)에 맞춘다
 CONDITION_LABEL = "신청 기간"
+
+# 마감일 외 조건: 추출 AI 결과의 칸 이름 = DB 조건 종류(type) → 화면 표시 이름
+# 추출 AI가 이 칸을 아직 주지 않으면 저장하지 않는다 (마감일만 뽑던 때와 똑같이 동작)
+OTHER_CONDITIONS = {"age": "나이", "residence": "거주지"}
+BASE_DATES = ("notice_date", "apply_date")       # 공고일 기준, 신청일 기준
 
 DEFAULT_DB_URL = "postgresql://morph:morph-local-dev@localhost:5433/morph"
 
@@ -61,6 +66,17 @@ DEFAULT_DB_URL = "postgresql://morph:morph-local-dev@localhost:5433/morph"
 # ---------------------------------------------------------------------------
 # 추출 결과
 # ---------------------------------------------------------------------------
+@dataclass
+class OtherCondition:
+    """마감일 외 조건 하나 (나이·거주지)."""
+    type: str
+    value: dict | None                   # 못 찾았으면 None. "제한 없음"이 원문에 있으면 {"unrestricted": true}
+    base_date: str | None
+    evidence: str
+    evidence_in_source: bool | None      # 근거가 비었으면 None
+    value_ok: bool                       # 값 모양이 약속과 맞는가
+
+
 @dataclass
 class Extracted:
     deadline: str | None
@@ -71,13 +87,53 @@ class Extracted:
     model: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    others: list[OtherCondition] = field(default_factory=list)
 
 
 def extract_with_llm(source_text: str, instruction: str | None) -> Extracted:
     """추출 AI의 extract()를 그대로 부른다. ANTHROPIC_API_KEY 환경변수가 필요하다."""
     r = extract_notice.extract(source_text, instruction)
     return Extracted(r["application_deadline"], r["evidence"] or "", r["format_ok"], r["evidence_in_source"],
-                     provider="anthropic", model=extract_notice.MODEL)
+                     provider="anthropic", model=extract_notice.MODEL,
+                     others=read_other_conditions(r, source_text))
+
+
+def read_other_conditions(result: dict, source_text: str) -> list[OtherCondition]:
+    """추출 결과에서 나이·거주지를 꺼낸다. 모양은 docs/handoff.md "나이·거주지·마감일 추출 결과"를 따른다.
+    AI 답은 모양이 어긋날 수 있으므로 여기서 한 번 검사하고, 어긋나면 버리지 않고 확인 필요로 남긴다."""
+    others = []
+    for type_ in OTHER_CONDITIONS:
+        if type_ not in result:
+            continue
+        raw = result[type_]
+        item = raw if isinstance(raw, dict) else {}
+        value = item.get("value")
+        if isinstance(raw, dict) and value is not None:
+            value_ok = value_shape_ok(type_, value)
+        else:                                    # 값이 null이면 "못 찾음", 객체가 아닌 답(예: 글자)은 모양 오류
+            value_ok = raw is None or isinstance(raw, dict)
+        evidence = item.get("evidence") if isinstance(item.get("evidence"), str) else ""
+        in_source = None if evidence.strip() == "" else \
+            extract_notice.normalize(evidence) in extract_notice.normalize(source_text)
+        base_date = item.get("base_date") if item.get("base_date") in BASE_DATES else None
+        others.append(OtherCondition(type_, value if isinstance(value, dict) else None, base_date,
+                                     evidence.strip(), in_source, value_ok))
+    return others
+
+
+def value_shape_ok(type_: str, value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if value.get("unrestricted") is True:
+        return True
+    if type_ == "age":
+        low, high = value.get("min"), value.get("max")
+        if not all(v is None or type(v) is int for v in (low, high)):     # type(): True/False는 숫자로 보지 않는다
+            return False
+        return (low, high) != (None, None) and (low is None or high is None or low <= high)
+    region, districts = value.get("region"), value.get("districts")
+    return isinstance(region, str) and region.strip() != "" and (
+        districts is None or isinstance(districts, list) and all(isinstance(d, str) and d.strip() for d in districts))
 
 
 def extract_with_regex(source_text: str, instruction: str | None) -> Extracted:
@@ -141,6 +197,22 @@ def review_status(x: Extracted) -> tuple[str, str | None]:
     if x.evidence_in_source is None:
         return "needs_review", "근거 문장이 없음"
     if x.evidence_in_source is False:
+        return "needs_review", "근거 문장이 원문에 없음"
+    return "candidate", None
+
+
+def other_review_status(c: OtherCondition) -> tuple[str, str | None]:
+    """나이·거주지도 마감일과 같은 기준으로 검사한다."""
+    label = OTHER_CONDITIONS[c.type]
+    if not c.value_ok:
+        return "needs_review", f"{label} 값의 모양이 올바르지 않음"
+    if c.value is None:
+        # 근거는 있는데 값이 없으면, 찾았지만 한 값으로 정할 수 없던 것이다 (예: "서울 거주 또는 서울 소재 직장인")
+        return "needs_review", (f"{label} 조건을 한 값으로 정하지 못함" if c.evidence
+                                else f"원문에서 {label} 조건을 찾지 못함")
+    if c.evidence_in_source is None:
+        return "needs_review", "근거 문장이 없음"
+    if c.evidence_in_source is False:
         return "needs_review", "근거 문장이 원문에 없음"
     return "candidate", None
 
@@ -238,11 +310,27 @@ def finish(conn, c: Claimed, src: Source, x: Extracted, latency_ms: int) -> bool
             (c.run_id, CONDITION_TYPE, CONDITION_LABEL,
              Jsonb({"end": x.deadline}) if x.deadline else None,
              locate_evidence(src, x.evidence), x.evidence or None, status, reason))
+        for o in x.others:
+            status, reason = other_review_status(o)
+            conn.execute("""
+                INSERT INTO extraction_conditions
+                  (extraction_run_id, type, label, value, base_date, evidence_attachment_id, evidence_quote, status, review_reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (c.run_id, o.type, OTHER_CONDITIONS[o.type], Jsonb(o.value) if o.value is not None else None, o.base_date,
+                 locate_evidence(src, o.evidence), o.evidence or None, status, reason))
         log_ai_call(conn, c, x.provider, x.model, latency_ms, src,
                     output={"application_deadline": x.deadline, "evidence": x.evidence,
-                            "format_ok": x.format_ok, "evidence_in_source": x.evidence_in_source},
+                            "format_ok": x.format_ok, "evidence_in_source": x.evidence_in_source,
+                            **{o.type: {"value": o.value, "base_date": o.base_date, "evidence": o.evidence,
+                                        "value_ok": o.value_ok, "evidence_in_source": o.evidence_in_source}
+                               for o in x.others}},
                     error=None, tokens=(x.input_tokens, x.output_tokens))
     return True
+
+
+def other_summary(x: Extracted) -> str:
+    return "".join(f", {OTHER_CONDITIONS[o.type]} {json.dumps(o.value, ensure_ascii=False) if o.value else '못 찾음'}"
+                   for o in x.others)
 
 
 def fail(conn, c: Claimed, error: str, provider: str, model: str, latency_ms: int, src: Source | None):
@@ -282,7 +370,7 @@ def process_one(conn, extractor_name: str, version_id: int | None = None) -> int
         x = extractor(src.text, c.instruction)
         latency_ms = int((time.monotonic() - started) * 1000)
         if finish(conn, c, src, x, latency_ms):
-            print(f"[runner] 실행 #{c.run_id} 완료: 마감 {x.deadline} (지침 {len(c.memory_ids)}개)")
+            print(f"[runner] 실행 #{c.run_id} 완료: 마감 {x.deadline}{other_summary(x)} (지침 {len(c.memory_ids)}개)")
         else:
             print(f"[runner] 실행 #{c.run_id}: 그사이 실패로 정리돼 결과를 저장하지 않음")
     except Exception as e:   # 한 건이 실패해도 실행기는 계속 돈다

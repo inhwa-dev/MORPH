@@ -3,8 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MORPH · 공고 읽기와 오류 검토</title>
+  <title>MORPH · 내 조건에 맞는 공고 찾기</title>
   <link rel="stylesheet" href="style.css" />
+  <script>
+    // 화면을 그리기 전에 테마를 정해서 흰 화면이 번쩍이지 않게 한다. 고른 적 없으면 기기 설정을 따른다
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("morph-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
 </head>
 <body>
   <header class="header">
@@ -14,16 +23,23 @@
         <span id="data-mode" class="data-mode">예시 데이터</span>
       </div>
       <nav class="pages" aria-label="화면">
-        <a class="page-tab" data-page="notices" href="#/notices">공고</a>
+        <a class="page-tab" data-page="find" href="#/find">공고 찾기</a>
+        <span class="nav-group" aria-hidden="true">검토</span>
+        <a class="page-tab" data-page="notices" href="#/notices">공고 검토</a>
         <a class="page-tab" data-page="queue" href="#/queue">확인 목록 <span id="queue-count" class="count alert" hidden>0</span></a>
+        <a class="page-tab" data-page="corrections" href="#/corrections">교정 지침</a>
         <a class="page-tab" data-page="eval" href="#/eval">성능 평가</a>
         <a class="page-tab" data-page="crawl" href="#/crawl">수집 현황</a>
       </nav>
       <button id="help-hint" type="button" class="help-hint" hidden>처음이세요? 사용 안내</button>
       <form class="search" role="search" id="search-form">
-        <input id="notice-search" type="search" placeholder="공고 제목, 기관, 본문 검색" aria-label="공고 검색" autocomplete="off" />
+        <input id="notice-search" type="search" placeholder="공고 검색" aria-label="공고 검색" autocomplete="off" />
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       </form>
+      <button id="theme-btn" type="button" class="help-btn theme-btn" aria-label="다크 모드로 바꾸기" title="화면 밝기 바꾸기">
+        <svg class="i-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="i-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
       <button id="help-btn" type="button" class="help-btn" aria-label="사용 안내" title="사용 안내 (?)">?</button>
     </div>
     <nav id="notice-nav" aria-label="공고 목록">
@@ -39,12 +55,74 @@
   </div>
 
   <main class="main">
+   <!-- 공고 찾기: 나이·거주지 → 공고 목록과 추천 이유 -->
+   <div id="page-find" hidden>
+    <section class="card find-hero">
+      <div class="find-hero-text">
+        <h1>내 조건에 맞는 공고 찾기</h1>
+        <p>나이와 사는 곳을 넣으면 공고 원문에 적힌 조건과 비교해 신청할 수 있는지 알려 드려요. 판정마다 근거 문장을 원문에서 바로 확인할 수 있어요.</p>
+      </div>
+      <form id="profile-form" class="profile-form">
+        <label>만 나이
+          <input type="number" name="age" min="0" max="120" step="1" inputmode="numeric" placeholder="예: 27" />
+        </label>
+        <label>사는 곳
+          <select name="region"><option value="">선택 안 함</option></select>
+        </label>
+        <label id="district-field">구
+          <select name="district"><option value="">선택 안 함</option></select>
+        </label>
+        <button type="submit" class="btn primary">공고 보기</button>
+      </form>
+      <p class="find-privacy">입력한 정보는 이 브라우저에만 기억해 둬요.</p>
+    </section>
+
+    <div class="find-bar">
+      <div>
+        <h2 id="find-who" class="find-who"></h2>
+        <div id="find-source" class="find-source"></div>
+      </div>
+      <div class="segmented" role="group" aria-label="판정으로 거르기">
+        <button type="button" class="find-filter" data-filter="all">전체 <span class="count">0</span></button>
+        <button type="button" class="find-filter" data-filter="match">일치 <span class="count">0</span></button>
+        <button type="button" class="find-filter" data-filter="needs_check">확인 필요 <span class="count">0</span></button>
+        <button type="button" class="find-filter" data-filter="mismatch">불일치 <span class="count">0</span></button>
+      </div>
+    </div>
+    <ol id="find-list" class="find-list"></ol>
+    <p class="find-foot">판정은 AI가 원문에서 읽은 조건으로 계산해요. 마지막 판단은 꼭 공고 원문으로 확인하세요.</p>
+   </div>
+
+   <!-- 교정 지침: 검토에서 만든 후보와 검증 결과 -->
+   <div id="page-corrections" hidden>
+    <div class="page-head">
+      <div>
+        <h1>교정 지침</h1>
+        <p class="muted">검토에서 ‘틀림’으로 고친 내용이 교정 후보가 되고, 같은 출처 공고로 교정 전후를 다시 읽어 검증한 뒤 통과한 지침만 적용돼요.</p>
+        <ol class="corr-flow" aria-label="교정 지침 흐름">
+          <li>검토에서 틀림</li><li>교정 후보</li><li>교정 전후 검증</li><li>적용 중 · 거절 · 확인 필요</li>
+        </ol>
+      </div>
+      <div id="corr-source"></div>
+    </div>
+    <div class="segmented corr-filters" role="group" aria-label="상태로 거르기">
+      <button type="button" class="corr-filter" data-filter="all">전체 <span class="count">0</span></button>
+      <button type="button" class="corr-filter" data-filter="candidate">후보 <span class="count">0</span></button>
+      <button type="button" class="corr-filter" data-filter="needs_review">확인 필요 <span class="count">0</span></button>
+      <button type="button" class="corr-filter" data-filter="verified">적용 중 <span class="count">0</span></button>
+      <button type="button" class="corr-filter" data-filter="rejected">거절 <span class="count">0</span></button>
+      <button type="button" class="corr-filter" data-filter="retired">사용 중지 <span class="count">0</span></button>
+    </div>
+    <div id="corr-list" class="corr-list"></div>
+   </div>
+
    <div id="page-notices">
     <section id="empty-state" class="empty">공고를 선택하세요.</section>
 
     <section id="notice-view" hidden>
       <div class="notice-head">
         <div>
+          <a id="back-find" class="back-find" href="#/find" hidden>← 내 조건 공고 목록</a>
           <p id="notice-meta" class="notice-meta"></p>
           <h1 id="notice-title"></h1>
         </div>
@@ -97,7 +175,7 @@
             <option value="verified">적용 중</option>
             <option value="candidate">후보</option>
             <option value="needs_review">확인 필요</option>
-            <option value="rejected">틀림</option>
+            <option value="rejected">거절</option>
             <option value="retired">사용 중지</option>
           </select>
         </div>
@@ -157,15 +235,26 @@
           <option value="WRONG_TABLE_VALUE">표 값 오류</option>
           <option value="MISSING_EXCEPTION">예외 조건 누락</option>
           <option value="EVIDENCE_MISMATCH">근거 불일치</option>
+          <option value="DEADLINE_DATE_MISMATCH">마감 날짜 오류</option>
+          <option value="DEADLINE_TIME_MISMATCH">마감 시각 오류</option>
           <option value="MISSING_BODY">본문 누락</option>
           <option value="MISSING_ATTACHMENT">첨부 누락</option>
           <option value="UNKNOWN">기타</option>
         </select>
       </label>
 
-      <label>올바른 값
+      <label id="cv-text">올바른 값
         <input name="correct_value" placeholder="예: 공고일 기준 만 19~34세" />
       </label>
+
+      <fieldset id="cv-deadline" class="cv-deadline" hidden>
+        <legend>올바른 마감일</legend>
+        <div class="cv-row">
+          <label>날짜 <input type="date" name="deadline_date" /></label>
+          <label>시각 <input type="time" name="deadline_time" /></label>
+        </div>
+        <p class="cv-hint">공고에 시각이 없으면 시각은 비워 두세요.</p>
+      </fieldset>
 
       <label>올바른 근거 문장
         <textarea name="correct_quote" rows="2" placeholder="원문 문장"></textarea>
@@ -192,7 +281,7 @@
       <h2 id="help-title">MORPH 사용 안내</h2>
       <button id="help-close" type="button" class="link-btn">닫기</button>
     </div>
-    <p class="help-lead">공공 지원사업 공고를 AI가 읽고, 사람이 틀린 곳을 고치면 그 방법을 기억해 다음 공고부터 같은 실수를 줄입니다.</p>
+    <p class="help-lead">내 조건에 맞는 공공 지원사업 공고를 찾아 주고, 공고를 AI가 읽고, 사람이 틀린 곳을 고치면 그 방법을 기억해 다음 공고부터 같은 실수를 줄입니다.</p>
 
     <h3>한 번 도는 순서</h3>
     <ol class="help-flow">
@@ -204,8 +293,10 @@
 
     <h3>화면</h3>
     <dl class="help-screens">
-      <dt>공고</dt><dd>원문과 AI가 읽은 조건을 나란히 봅니다. 조건을 누르면 원문에서 근거 문장이 강조되고, 원문을 드래그하면 올바른 근거로 지정할 수 있습니다.</dd>
+      <dt>공고 찾기</dt><dd>만 나이와 사는 곳을 넣으면 공고마다 나이·거주지·신청 기간이 맞는지(일치·불일치·확인 필요)와 이유를 보여 줍니다. 공고를 누르면 원문과 근거 문장을 확인할 수 있습니다.</dd>
+      <dt>공고 검토</dt><dd>원문과 AI가 읽은 조건을 나란히 봅니다. 조건을 누르면 원문에서 근거 문장이 강조되고, 원문을 드래그하면 올바른 근거로 지정할 수 있습니다.</dd>
       <dt>확인 목록</dt><dd>모든 공고에서 사람이 볼 조건만 모아 빠르게 검토합니다.</dd>
+      <dt>교정 지침</dt><dd>검토에서 만든 교정 후보와, 교정 전후를 다시 읽어 검증한 결과(개선·유지·훼손·미해결)를 봅니다.</dd>
       <dt>성능 평가</dt><dd>교정에 쓴 공고와 처음 보는 공고를 나눠 교정 전후 정확도를 봅니다.</dd>
       <dt>수집 현황</dt><dd>출처별 수집 결과와 실패 기록을 봅니다.</dd>
     </dl>
@@ -222,7 +313,7 @@
       <h2 id="panel-title">전체 공고</h2>
       <button id="panel-close" type="button" class="link-btn" aria-label="닫기">닫기</button>
     </div>
-    <input id="panel-search" type="search" placeholder="공고 제목, 기관, 본문 검색" aria-label="공고 검색" autocomplete="off" />
+    <input id="panel-search" type="search" placeholder="공고 검색" aria-label="공고 검색" autocomplete="off" />
     <div class="segmented panel-filters" role="group" aria-label="상태로 거르기">
       <button type="button" class="panel-filter" data-filter="all">전체</button>
       <button type="button" class="panel-filter" data-filter="needs_review">확인 필요</button>

@@ -174,3 +174,107 @@ def test_대기_중인_실행이_없으면_None(conn):
     runner.process_one(conn, "regex", version_id)
 
     assert runner.process_one(conn, "regex", version_id) is None
+
+
+# ---------------------------------------------------------------------------
+# 나이·거주지 (docs/handoff.md "마감일·나이·거주지 추출 결과")
+# ---------------------------------------------------------------------------
+BODY3 = "공고일 기준 서울시에 거주하는 만 19세 이상 39세 이하 청년\n신청 기간: 2027. 1. 5. 10:00 ~ 2027. 1. 20. 18:00"
+AGE = {"value": {"min": 19, "max": 39}, "base_date": "notice_date", "evidence": "만 19세 이상 39세 이하"}
+RESIDENCE = {"value": {"region": "서울특별시", "districts": None}, "evidence": "서울시에 거주하는"}
+
+
+def fake_llm(monkeypatch, **more):
+    """추출 AI의 extract()가 나이·거주지까지 돌려준 것처럼 한다."""
+    monkeypatch.setattr(runner.extract_notice, "extract", lambda text, instruction=None: {
+        "application_deadline": "2027-01-20 18:00", "evidence": "~ 2027. 1. 20. 18:00",
+        "evidence_in_source": True, "format_ok": True, **more})
+
+
+def by_type(c, run_id):
+    return {x["type"]: x for x in conditions(c, run_id)}
+
+
+def test_나이와_거주지를_마감일과_함께_저장한다(conn, monkeypatch):
+    fake_llm(monkeypatch, age=AGE, residence=RESIDENCE)
+    _, version_id, run_id = make_notice(conn, body=BODY3)
+
+    runner.process_one(conn, "llm", version_id)
+
+    conds = by_type(conn, run_id)
+    assert set(conds) == {"period", "age", "residence"}
+    age = conds["age"]
+    assert (age["label"], age["value"], age["base_date"], age["evidence_quote"], age["status"]) == \
+           ("나이", {"min": 19, "max": 39}, "notice_date", "만 19세 이상 39세 이하", "candidate")
+    assert conds["residence"]["value"] == {"region": "서울특별시", "districts": None}
+    assert conds["residence"]["status"] == "candidate"
+    log = conn.execute("""SELECT output FROM ai_call_logs WHERE related_type = 'extraction_run' AND related_id = %s""",
+                       (run_id,)).fetchone()
+    assert log["output"]["age"]["value"] == {"min": 19, "max": 39}
+
+
+def test_추출_AI가_마감일만_주면_지금처럼_마감일만_저장한다(conn, monkeypatch):
+    fake_llm(monkeypatch)
+    _, version_id, run_id = make_notice(conn, body=BODY3)
+    runner.process_one(conn, "llm", version_id)
+    assert set(by_type(conn, run_id)) == {"period"}
+
+
+def test_못_찾은_조건과_제한_없음을_구분해_저장한다(conn, monkeypatch):
+    fake_llm(monkeypatch, age={"value": None, "evidence": ""},
+             residence={"value": {"unrestricted": True}, "evidence": "거주지 제한 없음"})
+    _, version_id, run_id = make_notice(conn, body=BODY3 + "\n거주지 제한 없음")
+    runner.process_one(conn, "llm", version_id)
+
+    conds = by_type(conn, run_id)
+    assert (conds["age"]["value"], conds["age"]["status"], conds["age"]["review_reason"]) == \
+           (None, "needs_review", "원문에서 나이 조건을 찾지 못함")
+    assert (conds["residence"]["value"], conds["residence"]["status"]) == ({"unrestricted": True}, "candidate")
+
+
+def test_한_값으로_정할_수_없는_조건은_근거를_남기고_확인_필요로_둔다(conn, monkeypatch):
+    text = "서울시에 거주하거나 서울 소재 직장에 다니는 청년"
+    fake_llm(monkeypatch, residence={"value": None, "evidence": text})
+    _, version_id, run_id = make_notice(conn, body=text)
+    runner.process_one(conn, "llm", version_id)
+    cond = by_type(conn, run_id)["residence"]
+    assert (cond["value"], cond["evidence_quote"], cond["review_reason"]) == (None, text, "거주지 조건을 한 값으로 정하지 못함")
+
+
+def test_근거가_원문에_없으면_확인_필요로_남긴다(conn, monkeypatch):
+    fake_llm(monkeypatch, age={**AGE, "evidence": "만 65세 이상"}, residence={**RESIDENCE, "evidence": ""})
+    _, version_id, run_id = make_notice(conn, body=BODY3)
+    runner.process_one(conn, "llm", version_id)
+
+    conds = by_type(conn, run_id)
+    assert conds["age"]["review_reason"] == "근거 문장이 원문에 없음"
+    assert conds["residence"]["review_reason"] == "근거 문장이 없음"
+
+
+@pytest.mark.parametrize("type_, item", [
+    ("age", {"value": {"min": "19세", "max": None}, "evidence": "만 19세"}),
+    ("age", {"value": {"min": 39, "max": 19}, "evidence": "만 19세"}),
+    ("age", {"value": {"min": None, "max": None}, "evidence": "만 19세"}),
+    ("age", {"value": {"min": True}, "evidence": "만 19세"}),
+    ("age", {"value": "19~39", "evidence": "만 19세"}),
+    ("age", "만 19세"),
+    ("residence", {"value": {"region": None}, "evidence": "서울시"}),
+    ("residence", {"value": {"region": "서울", "districts": "강남구"}, "evidence": "서울시"}),
+    ("residence", {"value": {"region": ["서울", "경기"]}, "evidence": "서울시"}),
+])
+def test_모양이_어긋난_값은_실행을_실패시키지_않고_확인_필요로_남긴다(conn, monkeypatch, type_, item):
+    fake_llm(monkeypatch, **{type_: item})
+    _, version_id, run_id = make_notice(conn, body=BODY3)
+    runner.process_one(conn, "llm", version_id)
+
+    assert run_row(conn, run_id)["status"] == "completed"
+    cond = by_type(conn, run_id)[type_]
+    assert cond["status"] == "needs_review" and "모양이 올바르지 않음" in cond["review_reason"]
+
+
+def test_근거가_첨부에만_있으면_첨부_번호를_남긴다(conn, monkeypatch):
+    fake_llm(monkeypatch, age=AGE)
+    _, version_id, run_id = make_notice(conn, body="붙임 참고", attachment_text="지원 대상: 만 19세 이상 39세 이하")
+    runner.process_one(conn, "llm", version_id)
+    attachment_id = conn.execute("SELECT id FROM notice_attachments WHERE notice_version_id = %s", (version_id,)).fetchone()["id"]
+    assert by_type(conn, run_id)["age"]["evidence_attachment_id"] == attachment_id

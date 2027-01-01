@@ -58,11 +58,13 @@ python runner.py                   # 계속 돌면서 대기 중인 분석을 �
 3. **교정 지침 고르기**: 검증된(`verified`) 마감일 지침(`field = application_deadline`)을 적응·개선 AI의 `select_verified_memories()`(`ai/recovery/select_correction.py`)로 거르고, 고른 지침을 `run_applied_memories`에 기록합니다. 서비스 API는 이 기록으로 교정 전(`before`)·교정 후(`after`)를 나눕니다.
 4. **원문 만들기**: 공고 본문 + 글자가 뽑힌 첨부(`notice_attachments.extracted_text`)를 합칩니다.
 5. **분석** (트랜잭션 밖): 추출 AI를 부릅니다. LLM 호출 동안 DB 잠금을 쥐지 않습니다.
-6. **저장** (짧은 트랜잭션): 조건 한 줄, AI 호출 기록(`ai_call_logs`), 실행 `completed`. 예외가 나면 `failed` + 이유.
+6. **저장** (짧은 트랜잭션): 조건(마감일, 있으면 나이·거주지), AI 호출 기록(`ai_call_logs`), 실행 `completed`. 예외가 나면 `failed` + 이유.
 
 ## 결과를 조건으로 옮기는 규칙
 
-추출 AI는 지금 신청 마감일 하나만 뽑습니다.
+조건 하나가 한 줄입니다. 추출 AI 결과에 나이(`age`)·거주지(`residence`) 칸이 있으면 함께 저장하고, 칸이 없으면 지금처럼 마감일만 저장합니다. 결과 모양은 [연결 예시](../../docs/handoff.md)의 "마감일·나이·거주지 추출 결과"를 따릅니다.
+
+**마감일**
 
 | 칸 | 값 |
 | --- | --- |
@@ -72,12 +74,23 @@ python runner.py                   # 계속 돌면서 대기 중인 분석을 �
 | `evidence_attachment_id` | 근거 문장이 첨부 글자에만 있으면 그 첨부. 본문에 있으면 비움(= 본문) |
 | `status` / `review_reason` | 아래 표 |
 
+**나이·거주지**
+
+| 칸 | 값 |
+| --- | --- |
+| `type` / `label` | `age` / `나이`, `residence` / `거주지` |
+| `value` | 추출 AI가 준 객체 그대로. 못 찾으면 `null` |
+| `base_date` | `notice_date`(공고일 기준), `apply_date`(신청일 기준). 그 밖의 값은 비움 |
+| 근거·상태 | 마감일과 같음 |
+
 추출 AI가 스스로 "자신 없음"을 내놓지는 않으므로, 코드가 의심할 수 있는 경우만 확인 필요로 남깁니다.
 
 | 검사 | 상태 | 이유 |
 | --- | --- | --- |
-| 마감일을 못 찾음 | `needs_review` | 원문에서 신청 마감일을 찾지 못함 |
+| 못 찾음 (값이 `null`) | `needs_review` | 원문에서 신청 마감일을(나이 조건을, 거주지 조건을) 찾지 못함 |
+| 나이·거주지의 근거는 있는데 값이 `null` | `needs_review` | 나이(거주지) 조건을 한 값으로 정하지 못함 |
 | 형식이 `YYYY-MM-DD( HH:MM)`가 아님 | `needs_review` | 마감일 형식이 올바르지 않음 |
+| 나이·거주지 값의 모양이 약속과 다름 (예: 나이가 글자) | `needs_review` | 나이(거주지) 값의 모양이 올바르지 않음 |
 | 근거 문장을 내지 않음 | `needs_review` | 근거 문장이 없음 |
 | 근거 문장이 원문에 없음 | `needs_review` | 근거 문장이 원문에 없음 |
 | 모두 통과 | `candidate` | (없음) |
@@ -137,6 +150,7 @@ python -m pytest tests
 
 ## 아직 없는 것
 
-- 마감일 외 조건(나이·소득 등): 추출 AI가 뽑게 되면 같은 방식으로 추가
+- 나이·거주지의 교정 지침: 저장과 검토까지만 되고, 지침 생성·검증은 마감일만 됩니다
+- 그 밖의 조건(소득 등): 추출 AI가 뽑게 되면 `OTHER_CONDITIONS`에 추가
 - 첨부의 쪽 번호(`evidence_page`)
 - Docker Compose에 실행기 넣기 (실행 환경 담당과 협의)

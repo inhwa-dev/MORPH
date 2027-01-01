@@ -1,0 +1,25 @@
+services:
+  collector:
+    build:
+      context: ./capstone-macro-defender-prep-morph-kickoff/backend/collector
+      dockerfile: Dockerfile
+    profiles: ["collector"]
+    depends_on:
+      db:
+        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${MORPH_DB_NAME:-morph}
+      DB_USER: ${MORPH_DB_USER:-morph}
+      DB_PASSWORD: ${MORPH_DB_PASSWORD:-morph-local-dev}
+      COLLECTOR_STORAGE_DIR: /data/attachments
+      COLLECTOR_USER_AGENT: ${MORPH_COLLECTOR_USER_AGENT:-MORPH-Capstone-Collector/1.0}
+      COLLECTOR_REQUEST_DELAY_SEC: ${MORPH_COLLECTOR_REQUEST_DELAY_SEC:-1.0}
+    volumes:
+      - collector-attachments:/data/attachments
+
+volumes:
+  collector-attachments:

@@ -1,0 +1,209 @@
+{
+  "note": "나이·거주지 정답표 초안. Claude가 작성했고 사람이 원문으로 대조하기 전이다. 특히 null(없음)은 원문 전체를 보고 확인해야 한다. 형식은 docs/handoff.md 약속을 따른다: 거주지 {region, districts}, '제한 없음'은 {unrestricted:true}, 여러 시·도(T6)나 거주 외 조건이 섞인 경우(C02 '직장, 학교 등 생활권자 포함')는 null. 출생연도만 적힌 나이(T7)는 null. [2027-01-02 수정] C07: 진짜 Claude 결과를 본 뒤 정답표 오류를 고침(나이 19~39). 고치기 전 점수는 나이 22/23, 거주지 21/23.",
+  "cases": [
+    {
+      "id": "C01",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "C02",
+      "synthetic": false,
+      "answer_age": {
+        "min": 19,
+        "max": 39,
+        "base_date": null
+      },
+      "answer_residence": null
+    },
+    {
+      "id": "C03",
+      "synthetic": false,
+      "answer_age": {
+        "min": 19,
+        "max": 34,
+        "base_date": "notice_date"
+      },
+      "answer_residence": null
+    },
+    {
+      "id": "C04",
+      "synthetic": false,
+      "answer_age": {
+        "min": 18,
+        "max": 34,
+        "base_date": null
+      },
+      "answer_residence": {
+        "region": "서울특별시",
+        "districts": null
+      }
+    },
+    {
+      "id": "C05",
+      "synthetic": false,
+      "answer_age": {
+        "min": 19,
+        "max": 39,
+        "base_date": null
+      },
+      "answer_residence": {
+        "region": "서울특별시",
+        "districts": null
+      }
+    },
+    {
+      "id": "C06",
+      "synthetic": false,
+      "answer_age": {
+        "min": 19,
+        "max": 39,
+        "base_date": null
+      },
+      "answer_residence": {
+        "region": "서울특별시",
+        "districts": null
+      }
+    },
+    {
+      "id": "C07",
+      "synthetic": false,
+      "answer_age": {
+        "min": 19,
+        "max": 39,
+        "base_date": null
+      },
+      "answer_residence": null,
+      "residence_ambiguous": "원문이 '서울 미취업 청년'이라 '거주'라는 말이 없음. 어느 쪽이든 인정하고 채점에서 제외"
+    },
+    {
+      "id": "C08",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "C09",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "C10",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "C11",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "C12",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "C13",
+      "synthetic": false,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "T1",
+      "synthetic": true,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "T2",
+      "synthetic": true,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "T3",
+      "synthetic": true,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "T4",
+      "synthetic": true,
+      "answer_age": {
+        "min": 65,
+        "max": null,
+        "base_date": "apply_date"
+      },
+      "answer_residence": {
+        "region": "서울특별시",
+        "districts": [
+          "성북구"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "synthetic": true,
+      "answer_age": null,
+      "answer_residence": null
+    },
+    {
+      "id": "T6",
+      "synthetic": true,
+      "answer_age": {
+        "min": 19,
+        "max": 39,
+        "base_date": null
+      },
+      "answer_residence": null
+    },
+    {
+      "id": "T7",
+      "synthetic": true,
+      "answer_age": null,
+      "answer_residence": {
+        "region": "부산광역시",
+        "districts": null
+      }
+    },
+    {
+      "id": "T8",
+      "synthetic": true,
+      "answer_age": {
+        "min": 19,
+        "max": 34,
+        "base_date": null
+      },
+      "answer_residence": null
+    },
+    {
+      "id": "T9",
+      "synthetic": true,
+      "answer_age": {
+        "min": 18,
+        "max": 29,
+        "base_date": null
+      },
+      "answer_residence": {
+        "region": "서울특별시",
+        "districts": null
+      }
+    },
+    {
+      "id": "T10",
+      "synthetic": true,
+      "answer_age": {
+        "unrestricted": true
+      },
+      "answer_residence": {
+        "region": "서울특별시",
+        "districts": null
+      }
+    }
+  ]
+}

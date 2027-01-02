@@ -30,3 +30,24 @@
   python evaluate.py answers.json llm_plain cases
   python evaluate.py answers.json llm_with cases
 키는 절대 파일이나 GitHub에 쓰지 않는다.
+
+
+[추가] 마감일 + 나이 + 거주지 추출 (2027-01-02)
+  extract_notice.py        마감일·나이·거주지를 근거 문장과 함께 뽑는다. 못 찾으면 추측하지 않고 value=null (+ 사람이 볼 이유 문장).
+                           돌려주는 모양은 팀 약속(docs/handoff.md "마감일·나이·거주지 추출 결과", PR #19)을 따른다.
+                             age       {"value": {"min","max"} | {"unrestricted": true} | null, "base_date", "evidence"}
+                             residence {"value": {"region","districts"} | {"unrestricted": true} | null, "evidence"}
+                           기존 키(application_deadline, evidence, evidence_in_source, format_ok)는 그대로.
+                           약속대로: 여러 시·도, '직장·생활권' 같은 거주 외 조건이 섞인 경우, 출생연도로만 적힌 나이는 value=null + 근거 문장만 남긴다.
+  evaluate_conditions.py   나이·거주지 결과를 answers_conditions.json과 비교 (일치/틀림/놓침/지어냄)
+  answers_conditions.json  나이·거주지 정답표 초안 (Claude 작성, 사람이 원문으로 대조해야 함)
+  test_extract_offline.py  키 없이 확인 규칙을 시험 (python test_extract_offline.py)
+  cases/T4~T10             나이·거주지·자정 표기 시험용 가상 문장 7건
+
+실행 (PowerShell, 이 폴더에서):
+  python test_extract_offline.py
+  python extract_notice.py cases llm_plain
+  python evaluate.py answers.json llm_plain cases
+  python evaluate_conditions.py answers_conditions.json llm_plain cases
+
+한계: 진짜 Claude로 나이·거주지를 돌린 결과는 아직 없다. 위 시험은 코드의 확인 규칙을 가짜 답으로 본 것이다.
